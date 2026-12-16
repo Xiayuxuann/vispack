@@ -1,42 +1,29 @@
 [
   {
-    "scenario": "Real GitHub Webpage (auto)",
-    "mode": "auto:atlas",
-    "orig_size": "1024x640",
-    "comp_size": "738x600",
-    "claude_orig": 874,
-    "claude_comp": 591,
-    "claude_pct": 32.38,
-    "openai_pct": 0.0,
-    "qwen_pct": 30.13,
-    "ssim": 1.0,
-    "latency_ms": 81.5
-  },
-  {
-    "scenario": "Real GitHub Webpage (query-aware)",
+    "scenario": "Python 3 Docs (query-aware)",
     "mode": "auto:query_atlas",
     "orig_size": "1024x640",
-    "comp_size": "444x466",
+    "comp_size": "480x462",
     "claude_orig": 874,
-    "claude_comp": 276,
-    "claude_pct": 68.42,
+    "claude_comp": 296,
+    "claude_pct": 66.13,
     "openai_pct": 66.67,
-    "qwen_pct": 67.88,
-    "ssim": 0.989,
-    "latency_ms": 78.7
+    "qwen_pct": 63.89,
+    "ssim": 0.961,
+    "latency_ms": 195.4
   },
   {
-    "scenario": "SaaS Settings UI (1080p)",
-    "mode": "auto:atlas",
-    "orig_size": "1920x1080",
-    "comp_size": "804x562",
-    "claude_orig": 1844,
-    "claude_comp": 603,
-    "claude_pct": 67.3,
-    "openai_pct": 30.77,
-    "qwen_pct": 77.31,
-    "ssim": 1.0,
-    "latency_ms": 177.6
+    "scenario": "Wikipedia CV Page (query-aware)",
+    "mode": "auto:query_atlas",
+    "orig_size": "1024x640",
+    "comp_size": "678x493",
+    "claude_orig": 874,
+    "claude_comp": 446,
+    "claude_pct": 48.97,
+    "openai_pct": 44.44,
+    "qwen_pct": 47.01,
+    "ssim": 0.917,
+    "latency_ms": 200.8
   },
   {
     "scenario": "Technical Doc / Slide (1080p)",
@@ -49,20 +36,20 @@
     "openai_pct": 61.54,
     "qwen_pct": 81.21,
     "ssim": 1.0,
-    "latency_ms": 169.4
+    "latency_ms": 455.1
   },
   {
-    "scenario": "GUI Step Visual Diff (Modal)",
+    "scenario": "Browser Step Visual Diff (Popup)",
     "mode": "diff:delta",
     "orig_size": "1024x640",
-    "comp_size": "460x208",
+    "comp_size": "430x214",
     "claude_orig": 874,
-    "claude_comp": 128,
-    "claude_pct": 85.35,
+    "claude_comp": 123,
+    "claude_pct": 85.93,
     "openai_pct": 66.67,
-    "qwen_pct": 83.82,
+    "qwen_pct": 84.76,
     "ssim": 1.0,
-    "latency_ms": 30.2
+    "latency_ms": 91.8
   },
   {
     "scenario": "5-Step Browser Trace (Dedup+Diff)",
@@ -70,11 +57,11 @@
     "orig_size": "5x 1024x640",
     "comp_size": "3 compact",
     "claude_orig": 4370,
-    "claude_comp": 847,
-    "claude_pct": 80.62,
+    "claude_comp": 814,
+    "claude_pct": 81.37,
     "openai_pct": 66.67,
-    "qwen_pct": 79.55,
+    "qwen_pct": 80.49,
     "ssim": 1.0,
-    "latency_ms": 144.2
+    "latency_ms": 456.7
   }
 ]

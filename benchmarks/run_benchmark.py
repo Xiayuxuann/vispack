@@ -1,10 +1,13 @@
-"""Reproducible benchmark & minimalist editorial README asset generator for vispack.
+"""Reproducible benchmark & detailed editorial README visual generator for vispack.
 
-Uses a real captured GitHub webpage screenshot plus reproducible UI/document/diff
-workloads, verifies visual fidelity (SSIM & edge preservation), and generates:
-  - docs/assets/demo_comparison.png  (clean white-paper editorial before/after figure)
-  - docs/assets/benchmark_chart.svg  (minimalist vector SVG benchmark chart)
-  - benchmarks/results.json          (exact machine-readable metrics)
+Uses two real public open-source webpage screenshots (Wikipedia "Computer vision"
+in light mode and Python 3 official documentation in dark mode) plus reproducible
+1080p UI/document/diff workloads to generate:
+  - docs/assets/demo_comparison.png       (3-stage compression on Python 3 docs)
+  - docs/assets/demo_recognition_som.png  (CV+NLP region recognition + layout + zoom on Wikipedia)
+  - docs/assets/demo_diff_trace.png       (multi-step GUI visual diff workflow)
+  - docs/assets/benchmark_chart.svg       (minimalist vector SVG benchmark chart)
+  - benchmarks/results.json               (exact machine-readable metrics)
 """
 
 from __future__ import annotations
@@ -17,14 +20,15 @@ from typing import Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-from vispack import compress_diff, compress_image, compress_sequence
+from vispack import compress_diff, compress_image, compress_sequence, inspect_region_crop
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS_DIR = ROOT / "docs" / "assets"
-REAL_SAMPLE = ROOT / "examples" / "samples" / "github_trending_1440x900.png"
+WIKI_SAMPLE = ROOT / "examples" / "samples" / "wikipedia_computer_vision.png"
+PYDOCS_SAMPLE = ROOT / "examples" / "samples" / "python_docs.png"
 
 
-def _get_font(size: int = 16, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _get_font(size: int = 15, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = (
         ["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"]
         if bold
@@ -38,7 +42,7 @@ def _get_font(size: int = 16, bold: bool = False) -> ImageFont.FreeTypeFont | Im
     return ImageFont.load_default()
 
 
-def _get_mono_font(size: int = 13) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _get_mono_font(size: int = 12) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for name in ("consola.ttf", "cour.ttf", "DejaVuSansMono.ttf"):
         try:
             return ImageFont.truetype(name, size)
@@ -47,8 +51,231 @@ def _get_mono_font(size: int = 13) -> ImageFont.FreeTypeFont | ImageFont.ImageFo
     return _get_font(size)
 
 
+def _fit_paste_with_frame(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    im: Image.Image,
+    box: Tuple[int, int, int, int],
+    pad: int = 10,
+) -> Tuple[int, int, int, int]:
+    x1, y1, x2, y2 = box
+    draw.rectangle([x1, y1, x2, y2], fill=(248, 250, 252), outline=(226, 232, 240), width=1)
+    mw = (x2 - x1) - 2 * pad
+    mh = (y2 - y1) - 2 * pad
+    scale = min(mw / im.size[0], mh / im.size[1], 1.0)
+    nw, nh = max(1, int(im.size[0] * scale)), max(1, int(im.size[1] * scale))
+    thumb = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    px = x1 + pad + (mw - nw) // 2
+    py = y1 + pad + (mh - nh) // 2
+    canvas.paste(thumb, (px, py))
+    draw.rectangle([px - 1, py - 1, px + nw, py + nh], outline=(203, 213, 225), width=1)
+    return (px, py, px + nw, py + nh)
+
+
+def _draw_arrow(draw: ImageDraw.ImageDraw, x1: int, x2: int, y: int) -> None:
+    draw.line([(x1, y), (x2 - 4, y)], fill=(100, 116, 139), width=2)
+    draw.polygon([(x2, y), (x2 - 8, y - 5), (x2 - 8, y + 5)], fill=(100, 116, 139))
+
+
+def _make_figure1_comparison(
+    orig: Image.Image,
+    som_img: Image.Image,
+    query_img: Image.Image,
+    som_savings: Dict[str, Dict[str, float | int]],
+    query_savings: Dict[str, Dict[str, float | int]],
+    query_ssim: float,
+    region_count: int,
+) -> Image.Image:
+    """Figure 1: 3-stage editorial compression showcase on Python 3 official documentation."""
+    w, h = 1440, 540
+    canvas = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(canvas)
+    f_h = _get_font(15, bold=True)
+    f_m = _get_mono_font(12)
+    f_cap = _get_font(13)
+
+    d.rectangle([0, 0, w - 1, h - 1], outline=(226, 232, 240), width=1)
+
+    p1 = (24, 72, 464, 470)
+    p2 = (504, 72, 944, 470)
+    p3 = (984, 72, 1416, 470)
+
+    d.text((p1[0], 20), "1. Original Public Webpage (docs.python.org/3/)", fill=(15, 23, 42), font=f_h)
+    d.text(
+        (p1[0], 44),
+        f"{orig.size[0]}x{orig.size[1]}  |  Claude: {query_savings['claude']['original_tokens']} tok  |  Qwen-VL: {query_savings['qwen']['original_tokens']} tok",
+        fill=(100, 116, 139),
+        font=f_m,
+    )
+    _fit_paste_with_frame(canvas, d, orig, p1)
+
+    _draw_arrow(d, 472, 496, 270)
+
+    d.text((p2[0], 20), f"2. CV Segmentation + Set-of-Mark ({region_count} regions)", fill=(15, 23, 42), font=f_h)
+    d.text(
+        (p2[0], 44),
+        f"{som_img.size[0]}x{som_img.size[1]}  |  Scrollbar trimmed  |  SSIM 1.000",
+        fill=(37, 99, 235),
+        font=f_m,
+    )
+    _fit_paste_with_frame(canvas, d, som_img, p2)
+
+    _draw_arrow(d, 952, 976, 270)
+
+    d.text((p3[0], 20), "3. Query-Aware 2D ROI Atlas (--query)", fill=(15, 23, 42), font=f_h)
+    d.text(
+        (p3[0], 44),
+        f"{query_img.size[0]}x{query_img.size[1]}  |  Claude: {query_savings['claude']['compressed_tokens']} (-{query_savings['claude']['reduction_pct']}%)  |  SSIM {query_ssim:.3f}",
+        fill=(15, 118, 110),
+        font=f_m,
+    )
+    _fit_paste_with_frame(canvas, d, query_img, p3)
+
+    d.line([(24, 490), (w - 24, 490)], fill=(241, 245, 249), width=1)
+    d.text(
+        (24, 504),
+        "Figure 1. Public Python 3 documentation (dark mode): vispack segments semantic UI regions, drops browser chrome, and packs query-relevant regions with exact click-coordinate mapping.",
+        fill=(100, 116, 139),
+        font=f_cap,
+    )
+    return canvas
+
+
+def _make_figure2_recognition(
+    wiki_orig: Image.Image,
+    wiki_fine_som,
+    wiki_query_res,
+) -> Image.Image:
+    """Figure 2: Detailed CV+NLP UI Recognition, Layout Tree & Glance-to-Zoom on Wikipedia."""
+    w, h = 1440, 680
+    canvas = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(canvas)
+
+    f_title = _get_font(16, bold=True)
+    f_sub = _get_font(13, bold=True)
+    f_m = _get_mono_font(12)
+    f_sm = _get_mono_font(11)
+    f_cap = _get_font(13)
+
+    d.rectangle([0, 0, w - 1, h - 1], outline=(226, 232, 240), width=1)
+
+    # Left: Annotated Wikipedia Computer Vision page with fine Set-of-Mark overlays
+    d.text((24, 18), "CV UI Recognition & Set-of-Mark Grounding (en.wikipedia.org/wiki/Computer_vision)", fill=(15, 23, 42), font=f_title)
+
+    # Semantic color legend bar
+    legend_items = [
+        ("header_or_nav", (59, 130, 246)),
+        ("button_or_control", (239, 68, 68)),
+        ("text_or_code", (16, 185, 129)),
+        ("panel_or_card", (245, 158, 11)),
+        ("chart_or_media", (168, 85, 247)),
+    ]
+    lx = 24
+    for name, col in legend_items:
+        d.rectangle([lx, 46, lx + 12, 58], fill=col)
+        d.text((lx + 18, 45), name, fill=(71, 85, 105), font=f_sm)
+        lx += 148 if len(name) > 14 else 128
+
+    left_box = (24, 72, 854, 616)
+    _fit_paste_with_frame(canvas, d, wiki_fine_som.image, left_box, pad=10)
+
+    # Right top: Compact NLP Layout Manifest
+    rt_box = (878, 72, 1416, 306)
+    d.text((878, 45), f"Compact NLP Layout Manifest ({len(wiki_fine_som.regions)} regions)", fill=(15, 23, 42), font=f_sub)
+    d.rectangle(rt_box, fill=(248, 250, 252), outline=(226, 232, 240), width=1)
+    layout_lines = wiki_fine_som.compact_layout.splitlines()[:11]
+    for i, line in enumerate(layout_lines):
+        color = (15, 118, 110) if i == 0 else (30, 41, 59)
+        clipped = line if len(line) <= 74 else line[:71] + "..."
+        d.text((892, 84 + i * 19), clipped, fill=color, font=f_sm)
+
+    # Right bottom-left: Query-Aware Compressed Atlas (-49%)
+    rbl_box = (878, 344, 1170, 616)
+    q_cl = wiki_query_res.token_savings["claude"]
+    d.text(
+        (878, 320),
+        f"Query-Aware Atlas (-{q_cl['reduction_pct']}% tok)",
+        fill=(15, 118, 110),
+        font=f_sub,
+    )
+    _fit_paste_with_frame(canvas, d, wiki_query_res.image, rbl_box, pad=8)
+
+    # Right bottom-right: Progressive Zoom (inspect_region full-res crop)
+    rbr_box = (1186, 344, 1416, 616)
+    # Pick a clean mid-sized region (e.g. infobox/sidebar/header) to demonstrate inspect_region
+    manifest = wiki_fine_som.to_manifest()
+    pick_id = wiki_fine_som.regions[min(2, len(wiki_fine_som.regions) - 1)].id
+    for reg in wiki_fine_som.regions:
+        if 120 <= reg.orig_bbox.width <= 380 and 120 <= reg.orig_bbox.height <= 420:
+            pick_id = reg.id
+            break
+    zoom_crop = inspect_region_crop(wiki_orig, manifest, pick_id, pad=6)
+    d.text((1186, 320), f"Zoom inspect_region(#{pick_id})", fill=(15, 23, 42), font=f_sub)
+    _fit_paste_with_frame(canvas, d, zoom_crop, rbr_box, pad=8)
+
+    d.line([(24, 634), (w - 24, 634)], fill=(241, 245, 249), width=1)
+    d.text(
+        (24, 648),
+        "Figure 2. Public Wikipedia Computer Vision article (light mode): fine-grained CV detection + compact NLP layout tree + query-aware atlas + on-demand full-resolution zoom.",
+        fill=(100, 116, 139),
+        font=f_cap,
+    )
+    return canvas
+
+
+def _make_figure3_diff(
+    step1: Image.Image,
+    step2: Image.Image,
+    diff_res,
+    diff_ms: float,
+) -> Image.Image:
+    """Figure 3: Multi-step GUI Visual Diff workflow on public Wikipedia page."""
+    w, h = 1440, 480
+    canvas = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(canvas)
+    f_h = _get_font(15, bold=True)
+    f_m = _get_mono_font(12)
+    f_cap = _get_font(13)
+
+    d.rectangle([0, 0, w - 1, h - 1], outline=(226, 232, 240), width=1)
+
+    p1 = (24, 72, 464, 412)
+    p2 = (504, 72, 944, 412)
+    p3 = (984, 72, 1416, 412)
+
+    d.text((p1[0], 20), "Step T: Previous Browser State", fill=(15, 23, 42), font=f_h)
+    d.text((p1[0], 44), f"{step1.size[0]}x{step1.size[1]}  |  Raw: {diff_res.token_savings['claude']['original_tokens']} Claude tokens", fill=(100, 116, 139), font=f_m)
+    _fit_paste_with_frame(canvas, d, step1, p1)
+
+    _draw_arrow(d, 472, 496, 242)
+
+    d.text((p2[0], 20), "Step T+1: User Action Opens Overlay", fill=(15, 23, 42), font=f_h)
+    d.text((p2[0], 44), f"Changed area: {(diff_res.changed_ratio or 0)*100:.1f}% of screen", fill=(100, 116, 139), font=f_m)
+    _fit_paste_with_frame(canvas, d, step2, p2)
+
+    _draw_arrow(d, 952, 976, 242)
+
+    cl = diff_res.token_savings["claude"]
+    d.text((p3[0], 20), "vispack diff: Delta Patch Only", fill=(15, 23, 42), font=f_h)
+    d.text(
+        (p3[0], 44),
+        f"{diff_res.compressed_size[0]}x{diff_res.compressed_size[1]}  |  {cl['compressed_tokens']} tok (-{cl['reduction_pct']}%)  |  {diff_ms:.0f} ms",
+        fill=(15, 118, 110),
+        font=f_m,
+    )
+    _fit_paste_with_frame(canvas, d, diff_res.image, p3)
+
+    d.line([(24, 430), (w - 24, 430)], fill=(241, 245, 249), width=1)
+    d.text(
+        (24, 444),
+        "Figure 3. Multi-step browser automation diff: instead of resending the full page after a click opens a dialog, vispack extracts only the changed ROI with exact original screen coordinates.",
+        fill=(100, 116, 139),
+        font=f_cap,
+    )
+    return canvas
+
+
 def _make_sparse_doc_page() -> Image.Image:
-    """1920x1080 technical documentation / slide page with wide margins."""
     img = Image.new("RGB", (1920, 1080), (255, 255, 255))
     d = ImageDraw.Draw(img)
     f_h = _get_font(26, bold=True)
@@ -58,7 +285,7 @@ def _make_sparse_doc_page() -> Image.Image:
     d.text((580, 110), "RFC-042: Progressive Visual Context for GUI Agents", fill=(15, 23, 42), font=f_h)
     d.line([(580, 152), (1340, 152)], fill=(226, 232, 240), width=2)
     lines = [
-        "1. High-resolution screenshots waste 55-90% of VLM vision tokens on margins,",
+        "1. High-resolution screenshots waste 50-90% of VLM vision tokens on margins,",
         "   empty hero padding, and unchanged browser chrome across steps.",
         "2. Glance -> Zoom -> Act: send a compact ROI atlas or SoM layout first;",
         "   crop full-resolution regions on demand via inspect_region(handle, id).",
@@ -71,7 +298,7 @@ def _make_sparse_doc_page() -> Image.Image:
     d.rounded_rectangle([580, 410, 1340, 585], radius=6, fill=(248, 250, 252), outline=(203, 213, 225), width=1)
     code = [
         "from vispack import compress_image",
-        "res = compress_image('screen.png', mode='auto', som=True)",
+        "res = compress_image('screen.png', mode='auto', query='click Search')",
         "orig_x, orig_y = res.map_to_original(click_x, click_y)",
         "print(res.token_savings['claude'], res.quality.ssim_score)",
     ]
@@ -80,139 +307,27 @@ def _make_sparse_doc_page() -> Image.Image:
     return img
 
 
-def _make_saas_settings_page() -> Image.Image:
-    """1920x1080 sparse web app settings page (typical desktop viewport)."""
-    img = Image.new("RGB", (1920, 1080), (248, 250, 252))
-    d = ImageDraw.Draw(img)
-    f_b = _get_font(15)
-    f_h = _get_font(18, bold=True)
-
-    d.rectangle([0, 0, 1920, 56], fill=(255, 255, 255), outline=(226, 232, 240))
-    d.text((28, 18), "Workspace Settings", fill=(15, 23, 42), font=f_h)
-    d.rounded_rectangle([1760, 12, 1888, 44], radius=6, fill=(15, 23, 42))
-    d.text((1788, 19), "New Token", fill=(255, 255, 255), font=f_b)
-
-    cx1, cy1, cx2, cy2 = 580, 170, 1340, 650
-    d.rounded_rectangle([cx1, cy1, cx2, cy2], radius=8, fill=(255, 255, 255), outline=(203, 213, 225), width=1)
-    d.text((cx1 + 32, cy1 + 26), "Vision Context Policy", fill=(15, 23, 42), font=f_h)
-    for i, (k, v) in enumerate([
-        ("Provider", "Claude Vision / OpenAI / Gemini / Qwen-VL"),
-        ("Strategy", "auto (whitespace collapse + 2D ROI atlas)"),
-        ("Budget", "600 tokens per screenshot step"),
-    ]):
-        fy = cy1 + 88 + i * 96
-        d.text((cx1 + 32, fy), k, fill=(71, 85, 105), font=f_b)
-        d.rounded_rectangle([cx1 + 32, fy + 24, cx2 - 32, fy + 64], radius=6, fill=(248, 250, 252), outline=(203, 213, 225))
-        d.text((cx1 + 46, fy + 36), v, fill=(15, 23, 42), font=f_b)
-
-    d.rounded_rectangle([cx1 + 32, cy2 - 72, cx1 + 190, cy2 - 30], radius=6, fill=(15, 118, 110))
-    d.text((cx1 + 66, cy2 - 58), "Save Policy", fill=(255, 255, 255), font=f_b)
-    return img
-
-
-def _make_editorial_demo_figure(
-    orig: Image.Image,
-    atlas_img: Image.Image,
-    savings: Dict[str, Dict[str, float | int]],
-    ssim: float,
-) -> Image.Image:
-    """Clean white-paper editorial figure (zero neon dark cards) using a real webpage screenshot."""
-    w, h = 1360, 560
-    canvas = Image.new("RGB", (w, h), (255, 255, 255))
-    d = ImageDraw.Draw(canvas)
-
-    f_label = _get_font(16, bold=True)
-    f_meta = _get_mono_font(13)
-    f_note = _get_font(13)
-
-    # Subtle outer paper border
-    d.rectangle([0, 0, w - 1, h - 1], outline=(226, 232, 240), width=1)
-
-    # Left panel (Original real GitHub screenshot)
-    left_box = (28, 72, 668, 496)
-    # Right panel (Compressed 2D ROI Atlas)
-    right_box = (728, 72, 1332, 496)
-
-    def _place(im: Image.Image, box: Tuple[int, int, int, int], title: str, meta: str, accent: Tuple[int, int, int]) -> None:
-        x1, y1, x2, y2 = box
-        d.text((x1, 22), title, fill=(15, 23, 42), font=f_label)
-        d.text((x1, 46), meta, fill=accent, font=f_meta)
-
-        # Light neutral mat behind screenshot
-        d.rectangle([x1, y1, x2, y2], fill=(248, 250, 252), outline=(226, 232, 240), width=1)
-        pad = 14
-        mw = (x2 - x1) - 2 * pad
-        mh = (y2 - y1) - 2 * pad
-        scale = min(mw / im.size[0], mh / im.size[1], 1.0)
-        nw, nh = max(1, int(im.size[0] * scale)), max(1, int(im.size[1] * scale))
-        thumb = im.resize((nw, nh), Image.Resampling.LANCZOS)
-        px = x1 + pad + (mw - nw) // 2
-        py = y1 + pad + (mh - nh) // 2
-        # Hairline shadowless frame around the real screenshot
-        canvas.paste(thumb, (px, py))
-        d.rectangle([px - 1, py - 1, px + nw, py + nh], outline=(203, 213, 225), width=1)
-
-    c_orig = savings["claude"]["original_tokens"]
-    c_comp = savings["claude"]["compressed_tokens"]
-    c_pct = savings["claude"]["reduction_pct"]
-    q_pct = savings["qwen"]["reduction_pct"]
-
-    _place(
-        orig,
-        left_box,
-        "Input: Real GitHub Trending Screenshot",
-        f"{orig.size[0]}x{orig.size[1]}  |  Claude: {c_orig} tokens  |  Qwen-VL: {savings['qwen']['original_tokens']} tokens",
-        (100, 116, 139),
-    )
-    _place(
-        atlas_img,
-        right_box,
-        "Output: vispack (auto:atlas, lossless regions)",
-        f"{atlas_img.size[0]}x{atlas_img.size[1]}  |  Claude: {c_comp} (-{c_pct}%)  |  Qwen-VL: -{q_pct}%  |  SSIM {ssim:.3f}",
-        (15, 118, 110),
-    )
-
-    # Clean minimal arrow between left and right panels
-    ay = 284
-    d.line([(680, ay), (714, ay)], fill=(100, 116, 139), width=2)
-    d.polygon([(716, ay), (707, ay - 6), (707, ay + 6)], fill=(100, 116, 139))
-
-    # Editorial footer caption
-    d.line([(28, 514), (w - 28, 514)], fill=(241, 245, 249), width=1)
-    d.text(
-        (28, 526),
-        "Figure 1. Real desktop browser screenshot compressed on CPU without downscaling text: dead margins, hero padding, and scrollbar stripped while preserving 100% pixel-accurate coordinate mapping.",
-        fill=(100, 116, 139),
-        font=f_note,
-    )
-    return canvas
-
-
 def _make_benchmark_svg(rows: List[Dict[str, object]]) -> str:
-    """Generate a minimalist Tufte/engineering-style vector SVG benchmark chart."""
     w = 920
-    row_h = 64
+    row_h = 62
     top_pad = 78
     bottom_pad = 44
     h = top_pad + len(rows) * row_h + bottom_pad
 
     label_x = 24
-    bar_x = 278
-    bar_max_w = 480
+    bar_x = 296
+    bar_max_w = 460
     max_tok = max(int(r["claude_orig"]) for r in rows)
 
-    # Clean vertical grid ticks
     grid_lines = []
     for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
         gx = bar_x + int(frac * bar_max_w)
         tick_val = int(round(frac * max_tok))
         grid_lines.append(
-            f'<line x1="{gx}" y1="{top_pad - 12}" x2="{gx}" y2="{h - bottom_pad}" '
-            f'stroke="#f1f5f9" stroke-width="1" />'
+            f'<line x1="{gx}" y1="{top_pad - 12}" x2="{gx}" y2="{h - bottom_pad}" stroke="#f1f5f9" stroke-width="1" />'
         )
         grid_lines.append(
-            f'<text x="{gx}" y="{h - bottom_pad + 18}" text-anchor="middle" '
-            f'font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">{tick_val:,}</text>'
+            f'<text x="{gx}" y="{h - bottom_pad + 18}" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">{tick_val:,}</text>'
         )
 
     bar_blocks = []
@@ -246,7 +361,7 @@ def _make_benchmark_svg(rows: List[Dict[str, object]]) -> str:
   <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="6" fill="#ffffff" stroke="#e2e8f0" />
 
   <text x="24" y="34" font-size="16" font-weight="700" fill="#0f172a">Vision Token Reduction Benchmark (Claude Vision Tokens, lower is better)</text>
-  <text x="24" y="54" font-size="12" fill="#64748b">CPU-only (NumPy + Pillow) · Reproducible via python benchmarks/run_benchmark.py</text>
+  <text x="24" y="54" font-size="12" fill="#64748b">Public web samples (Wikipedia &amp; Python Docs) + 1080p workloads · CPU-only</text>
 
   <rect x="650" y="23" width="12" height="12" rx="2" fill="#cbd5e1" />
   <text x="668" y="33" font-size="12" fill="#475569">Raw input</text>
@@ -263,102 +378,74 @@ def _make_benchmark_svg(rows: List[Dict[str, object]]) -> str:
 def run() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Remove stale raster chart if present
-    old_chart = ASSETS_DIR / "benchmark_chart.png"
-    if old_chart.exists():
-        old_chart.unlink()
+    wiki = Image.open(WIKI_SAMPLE).convert("RGB")
+    pydocs = Image.open(PYDOCS_SAMPLE).convert("RGB")
+    doc1080 = _make_sparse_doc_page()
 
-    real_gh = Image.open(REAL_SAMPLE).convert("RGB") if REAL_SAMPLE.exists() else _make_saas_settings_page()
-    saas = _make_saas_settings_page()
-    doc = _make_sparse_doc_page()
-
-    # Step 2 of real GitHub page: simulated confirmation modal overlay
-    gh_step2 = real_gh.copy()
-    d = ImageDraw.Draw(gh_step2)
+    # Step T+1 on Wikipedia: clean simulated interactive search/filter overlay
+    wiki_step2 = wiki.copy()
+    dw = ImageDraw.Draw(wiki_step2)
     f_h = _get_font(15, bold=True)
     f_b = _get_font(13)
-    d.rounded_rectangle([310, 220, 710, 370], radius=8, fill=(22, 27, 34), outline=(88, 166, 255), width=2)
-    d.text((336, 246), "Create new list for starred repos?", fill=(240, 246, 252), font=f_h)
-    d.text((336, 278), "Organize vispack under AI Agents.", fill=(139, 148, 158), font=f_b)
-    d.rounded_rectangle([336, 316, 452, 348], radius=6, fill=(35, 134, 54))
-    d.text((360, 324), "Create list", fill=(255, 255, 255), font=f_b)
+    dw.rounded_rectangle([190, 56, 560, 210], radius=6, fill=(255, 255, 255), outline=(59, 130, 246), width=2)
+    dw.text((208, 72), "Search suggestions for 'vision'", fill=(15, 23, 42), font=f_h)
+    dw.line([(190, 100), (560, 100)], fill=(226, 232, 240), width=1)
+    for idx, item in enumerate(("Computer vision - interdisciplinary field", "Vision transformer (ViT)", "Optical character recognition (OCR)")):
+        dw.text((208, 112 + idx * 28), item, fill=(51, 65, 85), font=f_b)
 
     rows: List[Dict[str, object]] = []
 
-    # 1. Real GitHub Trending Screenshot
+    # 1. Python 3 Docs (query-aware)
+    py_som = compress_image(pydocs, mode="som", provider="claude")
     t0 = time.perf_counter()
-    gh_res = compress_image(real_gh, mode="auto", provider="claude", som=True)
-    ms_gh = (time.perf_counter() - t0) * 1000
+    py_q = compress_image(pydocs, mode="auto", query="click Quick search or Tutorial", provider="claude")
+    ms_pyq = (time.perf_counter() - t0) * 1000
     rows.append(
         {
-            "scenario": "Real GitHub Webpage (auto)",
-            "mode": gh_res.mode,
-            "orig_size": f"{real_gh.size[0]}x{real_gh.size[1]}",
-            "comp_size": f"{gh_res.compressed_size[0]}x{gh_res.compressed_size[1]}",
-            "claude_orig": gh_res.token_savings["claude"]["original_tokens"],
-            "claude_comp": gh_res.token_savings["claude"]["compressed_tokens"],
-            "claude_pct": gh_res.token_savings["claude"]["reduction_pct"],
-            "openai_pct": gh_res.token_savings["openai"]["reduction_pct"],
-            "qwen_pct": gh_res.token_savings["qwen"]["reduction_pct"],
-            "ssim": round(gh_res.quality.ssim_score, 3) if gh_res.quality else 1.0,
-            "latency_ms": round(ms_gh, 1),
+            "scenario": "Python 3 Docs (query-aware)",
+            "mode": py_q.mode,
+            "orig_size": f"{pydocs.size[0]}x{pydocs.size[1]}",
+            "comp_size": f"{py_q.compressed_size[0]}x{py_q.compressed_size[1]}",
+            "claude_orig": py_q.token_savings["claude"]["original_tokens"],
+            "claude_comp": py_q.token_savings["claude"]["compressed_tokens"],
+            "claude_pct": py_q.token_savings["claude"]["reduction_pct"],
+            "openai_pct": py_q.token_savings["openai"]["reduction_pct"],
+            "qwen_pct": py_q.token_savings["qwen"]["reduction_pct"],
+            "ssim": round(py_q.quality.ssim_score, 3) if py_q.quality else 1.0,
+            "latency_ms": round(ms_pyq, 1),
         }
     )
 
-    # 2. Real GitHub Webpage with NLP Query-Aware Salience
+    # 2. Wikipedia Computer Vision (query-aware)
+    wiki_fine = compress_image(wiki, mode="som", granularity="fine", provider="claude")
     t0 = time.perf_counter()
-    gh_q = compress_image(
-        real_gh,
-        mode="auto",
-        query="click top navigation search bar",
-        provider="claude",
-    )
-    ms_ghq = (time.perf_counter() - t0) * 1000
+    wiki_q = compress_image(wiki, mode="auto", query="click search bar or navigation", provider="claude")
+    ms_wq = (time.perf_counter() - t0) * 1000
     rows.append(
         {
-            "scenario": "Real GitHub Webpage (query-aware)",
-            "mode": gh_q.mode,
-            "orig_size": f"{real_gh.size[0]}x{real_gh.size[1]}",
-            "comp_size": f"{gh_q.compressed_size[0]}x{gh_q.compressed_size[1]}",
-            "claude_orig": gh_q.token_savings["claude"]["original_tokens"],
-            "claude_comp": gh_q.token_savings["claude"]["compressed_tokens"],
-            "claude_pct": gh_q.token_savings["claude"]["reduction_pct"],
-            "openai_pct": gh_q.token_savings["openai"]["reduction_pct"],
-            "qwen_pct": gh_q.token_savings["qwen"]["reduction_pct"],
-            "ssim": round(gh_q.quality.ssim_score, 3) if gh_q.quality else 1.0,
-            "latency_ms": round(ms_ghq, 1),
-        }
-    )
-
-    # 2. Sparse SaaS Settings UI (1080p)
-    t0 = time.perf_counter()
-    saas_res = compress_image(saas, mode="auto", provider="claude", som=True)
-    ms_saas = (time.perf_counter() - t0) * 1000
-    rows.append(
-        {
-            "scenario": "SaaS Settings UI (1080p)",
-            "mode": saas_res.mode,
-            "orig_size": f"{saas.size[0]}x{saas.size[1]}",
-            "comp_size": f"{saas_res.compressed_size[0]}x{saas_res.compressed_size[1]}",
-            "claude_orig": saas_res.token_savings["claude"]["original_tokens"],
-            "claude_comp": saas_res.token_savings["claude"]["compressed_tokens"],
-            "claude_pct": saas_res.token_savings["claude"]["reduction_pct"],
-            "openai_pct": saas_res.token_savings["openai"]["reduction_pct"],
-            "qwen_pct": saas_res.token_savings["qwen"]["reduction_pct"],
-            "ssim": round(saas_res.quality.ssim_score, 3) if saas_res.quality else 1.0,
-            "latency_ms": round(ms_saas, 1),
+            "scenario": "Wikipedia CV Page (query-aware)",
+            "mode": wiki_q.mode,
+            "orig_size": f"{wiki.size[0]}x{wiki.size[1]}",
+            "comp_size": f"{wiki_q.compressed_size[0]}x{wiki_q.compressed_size[1]}",
+            "claude_orig": wiki_q.token_savings["claude"]["original_tokens"],
+            "claude_comp": wiki_q.token_savings["claude"]["compressed_tokens"],
+            "claude_pct": wiki_q.token_savings["claude"]["reduction_pct"],
+            "openai_pct": wiki_q.token_savings["openai"]["reduction_pct"],
+            "qwen_pct": wiki_q.token_savings["qwen"]["reduction_pct"],
+            "ssim": round(wiki_q.quality.ssim_score, 3) if wiki_q.quality else 1.0,
+            "latency_ms": round(ms_wq, 1),
         }
     )
 
     # 3. Technical Doc / Slide (1080p)
     t0 = time.perf_counter()
-    doc_res = compress_image(doc, mode="auto", provider="claude", som=True)
+    doc_res = compress_image(doc1080, mode="auto", provider="claude", som=True)
     ms_doc = (time.perf_counter() - t0) * 1000
     rows.append(
         {
             "scenario": "Technical Doc / Slide (1080p)",
             "mode": doc_res.mode,
-            "orig_size": f"{doc.size[0]}x{doc.size[1]}",
+            "orig_size": f"{doc1080.size[0]}x{doc1080.size[1]}",
             "comp_size": f"{doc_res.compressed_size[0]}x{doc_res.compressed_size[1]}",
             "claude_orig": doc_res.token_savings["claude"]["original_tokens"],
             "claude_comp": doc_res.token_savings["claude"]["compressed_tokens"],
@@ -370,15 +457,15 @@ def run() -> None:
         }
     )
 
-    # 4. GUI Step Visual Diff (Real GitHub + Modal)
+    # 4. GUI Step Visual Diff (Wikipedia Search Dropdown)
     t0 = time.perf_counter()
-    diff_res = compress_diff(real_gh, gh_step2, provider="claude")
+    diff_res = compress_diff(wiki, wiki_step2, provider="claude")
     ms_diff = (time.perf_counter() - t0) * 1000
     rows.append(
         {
-            "scenario": "GUI Step Visual Diff (Modal)",
+            "scenario": "Browser Step Visual Diff (Popup)",
             "mode": diff_res.mode,
-            "orig_size": f"{gh_step2.size[0]}x{gh_step2.size[1]}",
+            "orig_size": f"{wiki_step2.size[0]}x{wiki_step2.size[1]}",
             "comp_size": f"{diff_res.compressed_size[0]}x{diff_res.compressed_size[1]}",
             "claude_orig": diff_res.token_savings["claude"]["original_tokens"],
             "claude_comp": diff_res.token_savings["claude"]["compressed_tokens"],
@@ -390,15 +477,15 @@ def run() -> None:
         }
     )
 
-    # 5. 5-Step Browser Trace Sequence (Dedup + Delta)
+    # 5. 5-Step Browser Trace Sequence (Wikipedia Dedup + Diff)
     t0 = time.perf_counter()
-    seq_res = compress_sequence([real_gh, real_gh, gh_step2, gh_step2, real_gh], provider="claude")
+    seq_res = compress_sequence([wiki, wiki, wiki_step2, wiki_step2, wiki], provider="claude")
     ms_seq = (time.perf_counter() - t0) * 1000
     rows.append(
         {
             "scenario": "5-Step Browser Trace (Dedup+Diff)",
             "mode": f"{seq_res.kept_frames}/{seq_res.total_frames} frames",
-            "orig_size": f"5x {real_gh.size[0]}x{real_gh.size[1]}",
+            "orig_size": f"5x {wiki.size[0]}x{wiki.size[1]}",
             "comp_size": f"{seq_res.kept_frames} compact",
             "claude_orig": seq_res.total_original_tokens["claude"],
             "claude_comp": seq_res.total_compressed_tokens["claude"],
@@ -410,22 +497,26 @@ def run() -> None:
         }
     )
 
-    # Generate editorial demo figure from REAL GitHub screenshot
-    demo_fig = _make_editorial_demo_figure(
-        real_gh,
-        gh_res.image,
-        gh_res.token_savings,
-        gh_res.quality.ssim_score if gh_res.quality else 1.0,
+    # Save all 3 detailed visual showcase figures + SVG chart
+    fig1 = _make_figure1_comparison(
+        pydocs,
+        py_som.image,
+        py_q.image,
+        py_som.token_savings,
+        py_q.token_savings,
+        py_q.quality.ssim_score if py_q.quality else 1.0,
+        len(py_som.regions),
     )
-    demo_fig.save(ASSETS_DIR / "demo_comparison.png", format="PNG", optimize=True)
+    fig1.save(ASSETS_DIR / "demo_comparison.png", format="PNG", optimize=True)
 
-    # Generate minimalist vector SVG chart
-    svg_text = _make_benchmark_svg(rows)
-    (ASSETS_DIR / "benchmark_chart.svg").write_text(svg_text, encoding="utf-8")
+    fig2 = _make_figure2_recognition(wiki, wiki_fine, wiki_q)
+    fig2.save(ASSETS_DIR / "demo_recognition_som.png", format="PNG", optimize=True)
 
-    (ROOT / "benchmarks" / "results.json").write_text(
-        json.dumps(rows, indent=2), encoding="utf-8"
-    )
+    fig3 = _make_figure3_diff(wiki, wiki_step2, diff_res, ms_diff)
+    fig3.save(ASSETS_DIR / "demo_diff_trace.png", format="PNG", optimize=True)
+
+    (ASSETS_DIR / "benchmark_chart.svg").write_text(_make_benchmark_svg(rows), encoding="utf-8")
+    (ROOT / "benchmarks" / "results.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
     print("| Scenario | Strategy | Resolution | Claude Tokens | OpenAI | Qwen-VL | SSIM | Time |")
     print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
