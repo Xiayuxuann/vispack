@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="442" viewBox="0 0 920 442">
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="506" viewBox="0 0 920 506">
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
   </style>
-  <rect x="0.5" y="0.5" width="919" height="441" rx="6" fill="#ffffff" stroke="#e2e8f0" />
+  <rect x="0.5" y="0.5" width="919" height="505" rx="6" fill="#ffffff" stroke="#e2e8f0" />
 
   <text x="24" y="34" font-size="16" font-weight="700" fill="#0f172a">Vision Token Reduction Benchmark (Claude Vision Tokens, lower is better)</text>
   <text x="24" y="54" font-size="12" fill="#64748b">CPU-only (NumPy + Pillow) · Reproducible via python benchmarks/run_benchmark.py</text>
@@ -13,10 +13,10 @@
   <text x="766" y="33" font-size="12" font-weight="600" fill="#0f172a">With vispack</text>
 
   <line x1="24" y1="64" x2="896" y2="64" stroke="#f1f5f9" stroke-width="1" />
-  <line x1="278" y1="66" x2="278" y2="398" stroke="#f1f5f9" stroke-width="1" /><text x="278" y="416" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">0</text><line x1="398" y1="66" x2="398" y2="398" stroke="#f1f5f9" stroke-width="1" /><text x="398" y="416" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1,092</text><line x1="518" y1="66" x2="518" y2="398" stroke="#f1f5f9" stroke-width="1" /><text x="518" y="416" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">2,185</text><line x1="638" y1="66" x2="638" y2="398" stroke="#f1f5f9" stroke-width="1" /><text x="638" y="416" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">3,278</text><line x1="758" y1="66" x2="758" y2="398" stroke="#f1f5f9" stroke-width="1" /><text x="758" y="416" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">4,370</text>
+  <line x1="278" y1="66" x2="278" y2="462" stroke="#f1f5f9" stroke-width="1" /><text x="278" y="480" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">0</text><line x1="398" y1="66" x2="398" y2="462" stroke="#f1f5f9" stroke-width="1" /><text x="398" y="480" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1,092</text><line x1="518" y1="66" x2="518" y2="462" stroke="#f1f5f9" stroke-width="1" /><text x="518" y="480" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">2,185</text><line x1="638" y1="66" x2="638" y2="462" stroke="#f1f5f9" stroke-width="1" /><text x="638" y="480" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">3,278</text><line x1="758" y1="66" x2="758" y2="462" stroke="#f1f5f9" stroke-width="1" /><text x="758" y="480" text-anchor="middle" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">4,370</text>
   
   <g>
-    <text x="24" y="96" font-size="13.5" font-weight="600" fill="#0f172a">Real GitHub Webpage (Browser)</text>
+    <text x="24" y="96" font-size="13.5" font-weight="600" fill="#0f172a">Real GitHub Webpage (auto)</text>
     <text x="24" y="113" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:atlas</text>
 
     <rect x="278" y="82" width="96.0" height="15" rx="2" fill="#cbd5e1" />
@@ -26,43 +26,53 @@
     <text x="350.9" y="114" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">591 (-32.4%)</text>
   </g>
   <g>
-    <text x="24" y="160" font-size="13.5" font-weight="600" fill="#0f172a">SaaS Settings UI (1080p)</text>
-    <text x="24" y="177" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:atlas</text>
+    <text x="24" y="160" font-size="13.5" font-weight="600" fill="#0f172a">Real GitHub Webpage (query-aware)</text>
+    <text x="24" y="177" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:query_atlas</text>
 
-    <rect x="278" y="146" width="202.5" height="15" rx="2" fill="#cbd5e1" />
-    <text x="488.5" y="158" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1,844</text>
+    <rect x="278" y="146" width="96.0" height="15" rx="2" fill="#cbd5e1" />
+    <text x="382.0" y="158" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">874</text>
 
-    <rect x="278" y="166" width="66.2" height="15" rx="2" fill="#0f766e" />
-    <text x="352.2" y="178" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">603 (-67.3%)</text>
+    <rect x="278" y="166" width="30.3" height="15" rx="2" fill="#0f766e" />
+    <text x="316.3" y="178" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">276 (-68.4%)</text>
   </g>
   <g>
-    <text x="24" y="224" font-size="13.5" font-weight="600" fill="#0f172a">Technical Doc / Slide (1080p)</text>
-    <text x="24" y="241" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:trim</text>
+    <text x="24" y="224" font-size="13.5" font-weight="600" fill="#0f172a">SaaS Settings UI (1080p)</text>
+    <text x="24" y="241" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:atlas</text>
 
     <rect x="278" y="210" width="202.5" height="15" rx="2" fill="#cbd5e1" />
     <text x="488.5" y="222" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1,844</text>
 
-    <rect x="278" y="230" width="55.1" height="15" rx="2" fill="#0f766e" />
-    <text x="341.1" y="242" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">502 (-72.8%)</text>
+    <rect x="278" y="230" width="66.2" height="15" rx="2" fill="#0f766e" />
+    <text x="352.2" y="242" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">603 (-67.3%)</text>
   </g>
   <g>
-    <text x="24" y="288" font-size="13.5" font-weight="600" fill="#0f172a">GUI Step Visual Diff (Modal)</text>
-    <text x="24" y="305" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">diff:delta</text>
+    <text x="24" y="288" font-size="13.5" font-weight="600" fill="#0f172a">Technical Doc / Slide (1080p)</text>
+    <text x="24" y="305" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto:trim</text>
 
-    <rect x="278" y="274" width="96.0" height="15" rx="2" fill="#cbd5e1" />
-    <text x="382.0" y="286" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">874</text>
+    <rect x="278" y="274" width="202.5" height="15" rx="2" fill="#cbd5e1" />
+    <text x="488.5" y="286" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1,844</text>
 
-    <rect x="278" y="294" width="14.1" height="15" rx="2" fill="#0f766e" />
-    <text x="300.1" y="306" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">128 (-85.3%)</text>
+    <rect x="278" y="294" width="55.1" height="15" rx="2" fill="#0f766e" />
+    <text x="341.1" y="306" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">502 (-72.8%)</text>
   </g>
   <g>
-    <text x="24" y="352" font-size="13.5" font-weight="600" fill="#0f172a">5-Step Browser Trace (Dedup+Diff)</text>
-    <text x="24" y="369" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">3/5 frames</text>
+    <text x="24" y="352" font-size="13.5" font-weight="600" fill="#0f172a">GUI Step Visual Diff (Modal)</text>
+    <text x="24" y="369" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">diff:delta</text>
 
-    <rect x="278" y="338" width="480.0" height="15" rx="2" fill="#cbd5e1" />
-    <text x="766.0" y="350" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">4,370</text>
+    <rect x="278" y="338" width="96.0" height="15" rx="2" fill="#cbd5e1" />
+    <text x="382.0" y="350" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">874</text>
 
-    <rect x="278" y="358" width="93.0" height="15" rx="2" fill="#0f766e" />
-    <text x="379.0" y="370" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">847 (-80.6%)</text>
+    <rect x="278" y="358" width="14.1" height="15" rx="2" fill="#0f766e" />
+    <text x="300.1" y="370" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">128 (-85.3%)</text>
+  </g>
+  <g>
+    <text x="24" y="416" font-size="13.5" font-weight="600" fill="#0f172a">5-Step Browser Trace (Dedup+Diff)</text>
+    <text x="24" y="433" font-size="11" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">3/5 frames</text>
+
+    <rect x="278" y="402" width="480.0" height="15" rx="2" fill="#cbd5e1" />
+    <text x="766.0" y="414" font-size="11.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">4,370</text>
+
+    <rect x="278" y="422" width="93.0" height="15" rx="2" fill="#0f766e" />
+    <text x="379.0" y="434" font-size="12" font-weight="600" fill="#0f766e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">847 (-80.6%)</text>
   </g>
 </svg>

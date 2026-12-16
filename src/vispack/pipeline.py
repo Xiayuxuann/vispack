@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
+import numpy as np
 from PIL import Image
 
 from vispack.cv_engine import (
@@ -17,15 +18,18 @@ from vispack.cv_engine import (
     detect_ui_regions,
     dhash,
     ensure_rgb,
+    gradient_energy,
     hamming_distance,
     pack_regions_atlas,
     render_som_overlay,
+    to_gray_array,
     trim_and_collapse_whitespace,
 )
 from vispack.media import OutputFormat, encode_image_bytes, extract_animation_frames, extract_pdf_pages
 from vispack.ocr_bridge import OCRCallback, OptionalOCRBridge, format_compact_layout
 from vispack.quality import QualityReport, evaluate_visual_quality
 from vispack.report import render_html_report
+from vispack.salience import score_regions_for_query
 from vispack.tokens import ProviderName, compute_savings, estimate_tokens
 
 ImageInput = Union[str, Path, Image.Image]
@@ -65,6 +69,8 @@ class CompressionResult:
     changed_ratio: Optional[float] = None
     quality: Optional[QualityReport] = None
     byte_stats: Optional[Dict[str, float | int | str]] = None
+    query: Optional[str] = None
+    query_scores: Optional[Dict[int, float]] = None
 
     def map_to_original(self, x: float, y: float) -> Optional[Tuple[int, int]]:
         """Map a click coordinate on the compressed image back to original pixels."""
@@ -102,6 +108,10 @@ class CompressionResult:
             data["quality"] = self.quality.to_dict()
         if self.byte_stats is not None:
             data["byte_stats"] = self.byte_stats
+        if self.query:
+            data["query"] = self.query
+        if self.query_scores:
+            data["query_scores"] = {str(k): v for k, v in self.query_scores.items()}
         return data
 
 
@@ -139,7 +149,9 @@ def compress_image(
     max_regions: int = 24,
     granularity: GranularityMode = "coarse",
     salience_scaling: bool = False,
+    query: Optional[str] = None,
     compute_quality: bool = True,
+    compute_bytes: bool = False,
     output_format: OutputFormat = "png",
 ) -> CompressionResult:
     """Compress a single image/screenshot into a token-efficient visual context.
@@ -151,11 +163,18 @@ def compress_image(
     - ``adaptive``: Entropy-aware scaling to fit ``target_tokens`` or ``max_edge``.
     - ``auto``: Evaluates ``trim`` vs ``atlas`` and picks the lowest-token strategy while
       protecting text legibility.
+
+    When ``query`` is supplied (e.g. ``"click Save button"``), regions matching the
+    NLP/UI intent stay at 1.0x sharpness while large off-task panels downscale.
     """
     orig_img = load_image(source)
     orig_size = orig_img.size
 
-    # Atlas works best on non-overlapping coarse containers; SoM/trim can use fine controls
+    # Precompute array + gradient once and share across trim & region detection
+    orig_arr = np.asarray(orig_img)
+    orig_grad = gradient_energy(to_gray_array(orig_arr))
+    precomp = (orig_arr, orig_grad)
+
     detect_granularity: GranularityMode = (
         "coarse" if mode == "atlas" else granularity
     )
@@ -163,12 +182,16 @@ def compress_image(
         orig_img,
         max_regions=max_regions,
         granularity=detect_granularity,
+        _precomputed=precomp,
     )
 
     ocr_bridge = OptionalOCRBridge(custom_ocr=custom_ocr) if (enable_ocr or custom_ocr) else None
     if ocr_bridge is not None:
         regions = ocr_bridge.enrich_regions(orig_img, regions)
     ocr_backend = ocr_bridge.backend_name if ocr_bridge is not None else "none"
+
+    query_scores = score_regions_for_query(regions, query, orig_size) if query else None
+    effective_salience = salience_scaling or (query_scores is not None)
 
     chosen_mode: str = mode
     eval_img: Optional[Image.Image] = None
@@ -184,7 +207,7 @@ def compress_image(
         if som and regions:
             comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
     elif mode == "trim":
-        comp_img, mapper = trim_and_collapse_whitespace(orig_img)
+        comp_img, mapper = trim_and_collapse_whitespace(orig_img, _precomputed=precomp)
         if target_tokens is not None or max_edge is not None:
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
@@ -193,7 +216,7 @@ def compress_image(
         if som and regions:
             comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
     elif mode == "som":
-        comp_img, mapper = trim_and_collapse_whitespace(orig_img)
+        comp_img, mapper = trim_and_collapse_whitespace(orig_img, _precomputed=precomp)
         if target_tokens is not None or max_edge is not None:
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
@@ -206,7 +229,8 @@ def compress_image(
             orig_img,
             regions,
             draw_badges=True,
-            salience_scaling=salience_scaling,
+            salience_scaling=effective_salience,
+            query_scores=query_scores,
         )
         if target_tokens is not None or max_edge is not None:
             comp_img, mapper = adaptive_scale_to_budget(
@@ -215,25 +239,40 @@ def compress_image(
         eval_img = comp_img
     elif mode == "auto":
         orig_tok = estimate_tokens(*orig_size, provider=provider).tokens
-        trim_img, trim_mapper = trim_and_collapse_whitespace(orig_img)
+        trim_img, trim_mapper = trim_and_collapse_whitespace(orig_img, _precomputed=precomp)
         trim_tok = estimate_tokens(*trim_img.size, provider=provider).tokens
 
         coarse_regions = (
             regions
             if detect_granularity == "coarse"
-            else detect_ui_regions(orig_img, max_regions=max_regions, granularity="coarse")
+            else detect_ui_regions(
+                orig_img,
+                max_regions=max_regions,
+                granularity="coarse",
+                _precomputed=precomp,
+            )
+        )
+        coarse_q_scores = (
+            score_regions_for_query(coarse_regions, query, orig_size) if query else None
         )
         atlas_img, atlas_mapper, atlas_regions = pack_regions_atlas(
             orig_img,
             coarse_regions,
             draw_badges=True,
-            salience_scaling=salience_scaling,
+            salience_scaling=effective_salience,
+            query_scores=coarse_q_scores,
         )
         atlas_tok = estimate_tokens(*atlas_img.size, provider=provider).tokens
 
-        if coarse_regions and atlas_tok < trim_tok * 0.88:
-            chosen_mode = "auto:salience_atlas" if salience_scaling else "auto:atlas"
+        if coarse_regions and (atlas_tok < trim_tok * 0.88 or query is not None):
+            if query:
+                chosen_mode = "auto:query_atlas"
+            elif salience_scaling:
+                chosen_mode = "auto:salience_atlas"
+            else:
+                chosen_mode = "auto:atlas"
             comp_img, mapper, regions = atlas_img, atlas_mapper, atlas_regions
+            query_scores = coarse_q_scores
             eval_img = comp_img
         else:
             chosen_mode = "auto:trim"
@@ -266,16 +305,22 @@ def compress_image(
         else None
     )
 
-    orig_bytes, _ = encode_image_bytes(orig_img, fmt="png")
-    comp_bytes, comp_mime = encode_image_bytes(comp_img, fmt=output_format)
-    byte_red = round((1.0 - len(comp_bytes) / max(1, len(orig_bytes))) * 100.0, 2)
-    byte_stats: Dict[str, float | int | str] = {
-        "format": output_format,
-        "mime_type": comp_mime,
-        "original_bytes": len(orig_bytes),
-        "compressed_bytes": len(comp_bytes),
-        "byte_reduction_pct": byte_red,
-    }
+    byte_stats: Optional[Dict[str, float | int | str]] = None
+    if compute_bytes:
+        if isinstance(source, (str, Path)) and Path(source).exists():
+            orig_byte_len = Path(source).stat().st_size
+        else:
+            orig_bytes, _ = encode_image_bytes(orig_img, fmt="png")
+            orig_byte_len = len(orig_bytes)
+        comp_bytes, comp_mime = encode_image_bytes(comp_img, fmt=output_format)
+        byte_red = round((1.0 - len(comp_bytes) / max(1, orig_byte_len)) * 100.0, 2)
+        byte_stats = {
+            "format": output_format,
+            "mime_type": comp_mime,
+            "original_bytes": orig_byte_len,
+            "compressed_bytes": len(comp_bytes),
+            "byte_reduction_pct": byte_red,
+        }
 
     return CompressionResult(
         mode=chosen_mode,
@@ -289,6 +334,8 @@ def compress_image(
         ocr_backend=ocr_backend,
         quality=qual,
         byte_stats=byte_stats,
+        query=query,
+        query_scores=query_scores,
     )
 
 

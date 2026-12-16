@@ -72,14 +72,14 @@ def create_server():
         som: bool = True,
         granularity: GranularityMode = "coarse",
         salience_scaling: bool = False,
+        query: Optional[str] = None,
         enable_ocr: bool = False,
         save_output_path: Optional[str] = None,
     ) -> List[Any]:
         """Compress a screenshot/image to cut vision tokens while preserving UI grounding.
 
-        Returns the compressed PNG image plus a compact Set-of-Mark layout manifest,
-        fidelity metrics, exact token savings, and a ``handle_id`` for follow-up
-        ``inspect_region`` or ``map_coordinates`` calls.
+        Pass ``query`` (e.g. ``"click Star button"``) to keep task-relevant regions
+        at 1.0x resolution while downscaling off-task large panels.
         """
         result = compress_image(
             image_path,
@@ -89,6 +89,7 @@ def create_server():
             som=som,
             granularity=granularity,
             salience_scaling=salience_scaling,
+            query=query,
             enable_ocr=enable_ocr,
         )
         if save_output_path:

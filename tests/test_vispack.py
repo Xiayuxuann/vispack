@@ -266,3 +266,26 @@ def test_animated_gif_recording_and_html_report(tmp_path: Path) -> None:
     assert cli_main(["recording", str(gif_path), "-o", str(tmp_path / "rec_out")]) == 0
     assert cli_main(["setup", "--client", "claude-code"]) == 0
 
+
+def test_query_aware_salience_and_usd_cost() -> None:
+    img = _make_sparse_ui_screenshot()
+    res = compress_image(
+        img,
+        mode="auto",
+        query="click top navigation button",
+        provider="claude",
+    )
+    assert res.mode == "auto:query_atlas"
+    assert res.query == "click top navigation button"
+    assert res.query_scores is not None and len(res.query_scores) == len(res.regions)
+    assert res.token_savings["claude"]["saved_usd_per_1k_steps"] > 0.0
+
+    # Coordinate round-trip remains exact under query-aware mixed-resolution scaling
+    comp_pt = res.map_to_compressed(780, 524)
+    assert comp_pt is not None
+    back_pt = res.map_to_original(*comp_pt)
+    assert back_pt is not None
+    assert abs(back_pt[0] - 780) <= 4
+    assert abs(back_pt[1] - 524) <= 4
+
+

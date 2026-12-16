@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="72" viewBox="0 0 320 72" fill="none">
+  <!-- Minimalist geometric mark: viewfinder crop brackets + tightly packed ROI tiles (dark mode) -->
+  <g transform="translate(8, 8)">
+    <!-- Outer viewfinder corner brackets -->
+    <path d="M2 14V4C2 2.89543 2.89543 2 4 2H14" stroke="#f8fafc" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42 2H52C53.1046 2 54 2.89543 54 4V14" stroke="#f8fafc" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54 42V52C54 53.1046 53.1046 54 52 54H42" stroke="#f8fafc" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M14 54H4C2.89543 54 2 53.1046 2 52V42" stroke="#f8fafc" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Packed 2D ROI atlas blocks inside the crop frame -->
+    <rect x="9" y="9" width="22" height="24" rx="2.5" fill="#14b8a6"/>
+    <rect x="34" y="9" width="13" height="14" rx="2.5" fill="#f8fafc"/>
+    <rect x="34" y="26" width="13" height="21" rx="2.5" fill="#94a3b8"/>
+    <rect x="9" y="36" width="22" height="11" rx="2.5" fill="#e2e8f0"/>
+  </g>
+
+  <!-- Crisp engineering wordmark -->
+  <text x="80" y="45" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.035em" fill="#f8fafc">vis<tspan fill="#14b8a6">pack</tspan></text>
+  <text x="82" y="61" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" letter-spacing="0.06em" fill="#94a3b8">VISUAL CONTEXT COMPRESSOR</text>
+</svg>

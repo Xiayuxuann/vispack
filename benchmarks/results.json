@@ -1,6 +1,6 @@
 [
   {
-    "scenario": "Real GitHub Webpage (Browser)",
+    "scenario": "Real GitHub Webpage (auto)",
     "mode": "auto:atlas",
     "orig_size": "1024x640",
     "comp_size": "738x600",
@@ -10,7 +10,20 @@
     "openai_pct": 0.0,
     "qwen_pct": 30.13,
     "ssim": 1.0,
-    "latency_ms": 346.3
+    "latency_ms": 78.2
+  },
+  {
+    "scenario": "Real GitHub Webpage (query-aware)",
+    "mode": "auto:query_atlas",
+    "orig_size": "1024x640",
+    "comp_size": "444x466",
+    "claude_orig": 874,
+    "claude_comp": 276,
+    "claude_pct": 68.42,
+    "openai_pct": 66.67,
+    "qwen_pct": 67.88,
+    "ssim": 0.989,
+    "latency_ms": 78.2
   },
   {
     "scenario": "SaaS Settings UI (1080p)",
@@ -23,7 +36,7 @@
     "openai_pct": 30.77,
     "qwen_pct": 77.31,
     "ssim": 1.0,
-    "latency_ms": 609.4
+    "latency_ms": 172.3
   },
   {
     "scenario": "Technical Doc / Slide (1080p)",
@@ -36,7 +49,7 @@
     "openai_pct": 61.54,
     "qwen_pct": 81.21,
     "ssim": 0.547,
-    "latency_ms": 595.9
+    "latency_ms": 168.8
   },
   {
     "scenario": "GUI Step Visual Diff (Modal)",
@@ -49,7 +62,7 @@
     "openai_pct": 66.67,
     "qwen_pct": 83.82,
     "ssim": 1.0,
-    "latency_ms": 54.5
+    "latency_ms": 28.5
   },
   {
     "scenario": "5-Step Browser Trace (Dedup+Diff)",
@@ -62,6 +75,6 @@
     "openai_pct": 66.67,
     "qwen_pct": 79.55,
     "ssim": 1.0,
-    "latency_ms": 414.9
+    "latency_ms": 146.9
   }
 ]

@@ -13,9 +13,10 @@ from vispack.pipeline import (
     inspect_region_crop,
 )
 from vispack.quality import QualityReport, evaluate_visual_quality
+from vispack.salience import score_regions_for_query
 from vispack.tokens import compute_savings, estimate_all_providers, estimate_tokens
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -33,6 +34,7 @@ __all__ = [
     "compress_pdf",
     "inspect_region_crop",
     "evaluate_visual_quality",
+    "score_regions_for_query",
     "estimate_tokens",
     "estimate_all_providers",
     "compute_savings",

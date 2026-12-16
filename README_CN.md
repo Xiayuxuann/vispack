@@ -1,13 +1,19 @@
 <div align="center">
 
-# vispack
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg" />
+  <img src="docs/assets/logo-light.svg" alt="vispack logo" width="320" />
+</picture>
+
+<br />
 
 **面向多模态与 GUI Agent 的视觉上下文压缩器 & MCP Server**
 
-*在真实网页截图与多步 GUI 轨迹上将视觉 Token 降低 **32% – 85%+**，同时保持无损文字锐度与 100% 精准像素坐标映射。*
+*在纯 CPU **<80 ms** 内将真实网页与 GUI 轨迹的视觉 Token 降低 **32% – 85%+**，同时保持文字锐度与 100% 精准像素坐标映射。*
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.2.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-6366f1.svg)](https://modelcontextprotocol.io/)
 
@@ -27,13 +33,14 @@
   <img src="docs/assets/demo_comparison.png" alt="真实 GitHub 网页截图 vispack 压缩前后对比" width="100%" />
 </p>
 
-### 核心特性（`v0.2.0`）
+### 核心特性（`v0.3.0`）
 
-- **真实网页级 CV 引擎**：采用逐行局部背景估计、1–3px CSS 全宽分割线过滤与浏览器右侧滚动条自动剔除，稳定处理深色/浅色多分区真实网页。
-- **2D ROI 图集与混合分辨率显著性拼包（`atlas`、`--salience`）**：自动切分宽大稀疏的导航栏/侧边栏并紧凑装箱；开启 `--salience` 后对低频大图区块温和缩放，文字与按钮保持 1.0× 锐度。
+- **真实网页级 CV 引擎（<80 ms）**：逐行局部背景估计、1–3px CSS 全宽分割线过滤与浏览器右侧滚动条自动剔除，稳定处理深色/浅色多分区真实网页。
+- **NLP + CV Query-Aware 语义显著性压缩（`--query`）**：传入任务意图（如 `--query "click top navigation search bar"`），对相关控件与文本保持 1.0× 锐度，无关大块面板温和降采样——在真实 GitHub 网页上实现 **-68.4%** Claude Token 节省且 `SSIM = 0.989`。
+- **2D ROI 图集与混合分辨率拼包（`atlas`、`--salience`）**：自动切分宽大稀疏的导航栏/侧边栏并紧凑装箱，保留精准像素映射。
 - **粗/细粒度 Set-of-Mark 视觉锚点（`--som --granularity fine`）**：支持识别顶层卡片（`coarse`）以及卡片内部按钮、输入框等可点击控件（`fine`），同步生成紧凑 NLP 布局清单。
-- **多步视觉差分 & 动态录屏压缩（`diff`、`sequence`、`recording`）**：自动过滤光标闪烁抖动，支持连续截图、GIF/WebP 录屏以及可选 PDF 页面的一键去重与差分压缩。
-- **定量保真度体检 & 交互式 HTML 坐标检查器（`--html`）**：内置 SSIM / PSNR / 边缘锐度保留率评测，一键生成单文件白底交互式 HTML 报告——鼠标悬停压缩图即可在原图上实时显示映射后的精准十字坐标。
+- **多步视觉差分 & 动态录屏压缩（`diff`、`sequence`、`recording`）**：自动过滤光标闪烁抖动，支持连续截图、GIF/WebP 录屏以及可选 PDF 页面的一键去重与差分压缩（单步 Diff 仅 29 ms）。
+- **保真度体检、美元成本核算 & 交互式 HTML 坐标检查器（`--html`）**：内置 SSIM / PSNR / 边缘锐度保留率、每千步美元节省估算，并可导出单文件白底交互式 HTML 坐标验证器。
 - **即插即用 MCP Server + 跨平台 Agent Skill**：兼容 MCP 1.x / 2.x，内置 [skills/vispack/SKILL.md](skills/vispack/SKILL.md) 与 `vispack setup` 一键配置输出。
 
 ---
@@ -46,13 +53,14 @@
   <img src="docs/assets/benchmark_chart.svg" alt="vispack 视觉 Token 节省 Benchmark" width="95%" />
 </p>
 
-| 测试场景 | 策略 | 分辨率变化 | Claude 视觉 Token | OpenAI | Qwen-VL | 区域 SSIM |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 真实 GitHub 网页（浏览器截图） | `auto:atlas` | `1024x640 -> 738x600` | **874 → 591 (-32.4%)** | 0.0% | -30.1% | **1.000** |
-| SaaS 设置页面（1080p） | `auto:atlas` | `1920x1080 -> 804x562` | **1844 → 603 (-67.3%)** | -30.8% | -77.3% | **1.000** |
-| 技术文档 / PPT 页面（1080p） | `auto:trim` | `1920x1080 -> 778x483` | **1844 → 502 (-72.8%)** | -61.5% | -81.2% | 无损裁剪 |
-| GUI 弹窗视觉差分（真实网页） | `diff:delta` | `1024x640 -> 460x208` | **874 → 128 (-85.4%)** | -66.7% | -83.8% | **1.000** |
-| 5 步浏览器操作轨迹（去重+差分） | `3/5 frames` | `5张 1024x640 -> 3张` | **4370 → 847 (-80.6%)** | -66.7% | -79.6% | **1.000** |
+| 测试场景 | 策略 | 分辨率变化 | Claude 视觉 Token | OpenAI | Qwen-VL | SSIM | CPU 耗时 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 真实 GitHub 网页（auto） | `auto:atlas` | `1024x640 -> 738x600` | **874 → 591 (-32.4%)** | 0.0% | -30.1% | **1.000** | 78 ms |
+| 真实 GitHub 网页（query-aware） | `auto:query_atlas` | `1024x640 -> 444x466` | **874 → 276 (-68.4%)** | **-66.7%** | **-67.9%** | **0.989** | 78 ms |
+| SaaS 设置页面（1080p） | `auto:atlas` | `1920x1080 -> 804x562` | **1844 → 603 (-67.3%)** | -30.8% | -77.3% | **1.000** | 172 ms |
+| 技术文档 / PPT 页面（1080p） | `auto:trim` | `1920x1080 -> 778x483` | **1844 → 502 (-72.8%)** | -61.5% | -81.2% | 无损裁剪 | 169 ms |
+| GUI 弹窗视觉差分（真实网页） | `diff:delta` | `1024x640 -> 460x208` | **874 → 128 (-85.4%)** | -66.7% | -83.8% | **1.000** | **29 ms** |
+| 5 步浏览器操作轨迹（去重+差分） | `3/5 frames` | `5张 1024x640 -> 3张` | **4370 → 847 (-80.6%)** | -66.7% | -79.6% | **1.000** | 147 ms |
 
 ---
 
@@ -72,16 +80,16 @@ pip install -e ".[all]"
 ### 常用命令
 
 ```bash
-# 压缩截图为 WebP + 生成可交互 HTML 坐标映射报告
-vispack compress screenshot.png -o compact.webp --format webp --som --html report.html
+# 1. NLP+CV 任务意图引导压缩 + 生成可交互 HTML 坐标映射报告
+vispack compress screenshot.png --query "click Save button" --som --html report.html
 
-# 细粒度检测卡片内部的按钮与输入框
-vispack compress screenshot.png --mode som --granularity fine --print-layout
+# 2. 细粒度检测卡片内部按钮/输入框并输出 WebP
+vispack compress screenshot.png --mode som --granularity fine --format webp --print-layout
 
-# 压缩动态 GIF/WebP 录屏或 PDF 文档
+# 3. 压缩动态 GIF/WebP 录屏或 PDF 文档
 vispack recording screen_trace.gif -o ./compressed_trace/
 
-# 一键输出 MCP 配置片段
+# 4. 一键输出 MCP 配置片段
 vispack setup --client claude-code
 ```
 

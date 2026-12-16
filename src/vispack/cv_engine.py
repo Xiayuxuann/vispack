@@ -480,6 +480,7 @@ def trim_and_collapse_whitespace(
     pad: int = 8,
     grad_threshold: float = 12.0,
     color_threshold: float = 20.0,
+    _precomputed: Optional[Tuple[np.ndarray, np.ndarray]] = None,
 ) -> Tuple[Image.Image, CoordinateMapper]:
     """Prune outer empty margins and collapse large uniform internal dead bands.
 
@@ -488,11 +489,12 @@ def trim_and_collapse_whitespace(
     hairlines, and browser scrollbars cleanly.
     """
     rgb_img = ensure_rgb(img)
-    arr = np.asarray(rgb_img)
+    if _precomputed is not None:
+        arr, grad = _precomputed
+    else:
+        arr = np.asarray(rgb_img)
+        grad = gradient_energy(to_gray_array(arr))
     h, w, _ = arr.shape
-
-    gray = to_gray_array(arr)
-    grad = gradient_energy(gray)
     bg = estimate_background_rgb(arr)
 
     informative, eff_w = _compute_realworld_activity_mask(
@@ -786,6 +788,7 @@ def detect_ui_regions(
     grid_stride: int = 6,
     merge_gap: int = 10,
     granularity: Literal["coarse", "fine"] = "coarse",
+    _precomputed: Optional[Tuple[np.ndarray, np.ndarray]] = None,
 ) -> List[Region]:
     """Segment distinct semantic/UI blocks and sort them in natural reading order.
 
@@ -794,12 +797,14 @@ def detect_ui_regions(
       (best for Set-of-Mark GUI click grounding).
     """
     rgb_img = ensure_rgb(img)
-    arr = np.asarray(rgb_img)
+    if _precomputed is not None:
+        arr, grad = _precomputed
+    else:
+        arr = np.asarray(rgb_img)
+        grad = gradient_energy(to_gray_array(arr))
     h, w, _ = arr.shape
     total_area = max(1, w * h)
 
-    gray = to_gray_array(arr)
-    grad = gradient_energy(gray)
     active, _ = _compute_realworld_activity_mask(
         arr, grad, grad_threshold=14.0, color_threshold=22.0
     )
@@ -963,13 +968,21 @@ def render_som_overlay(
     return out
 
 
-def _salience_tile_scale(region: Region) -> float:
+def _salience_tile_scale(region: Region, query_score: Optional[float] = None) -> float:
     """Compute per-tile scale factor for mixed-resolution salience atlas packing.
 
-    Preserves 1.0x sharpness on text, code, buttons, and small widgets while
-    gently downscaling large low-edge-density media/chart panels.
+    Preserves 1.0x sharpness on query-relevant regions, text, code, buttons,
+    and small widgets while gently downscaling large off-task or low-edge panels.
     """
     area = region.orig_bbox.area
+    if query_score is not None:
+        if query_score >= 0.55:
+            return 1.0
+        if area > 120_000 and query_score < 0.35:
+            return 0.58
+        if area > 50_000 and query_score < 0.45:
+            return 0.72
+
     if region.kind_hint in ("button_or_control", "header_or_nav", "text_or_code"):
         return 1.0
     if area < 90_000 or region.edge_density >= 0.11:
@@ -989,12 +1002,14 @@ def pack_regions_atlas(
     draw_badges: bool = True,
     bg_color: Tuple[int, int, int] = (20, 22, 28),
     salience_scaling: bool = False,
+    query_scores: Optional[Dict[int, float]] = None,
 ) -> Tuple[Image.Image, CoordinateMapper, List[Region]]:
     """Pack high-entropy ROI crops into a dense 2D sprite atlas via Shelf Bin Packing.
 
-    When ``salience_scaling=True``, uses Mixed-Resolution Salience Packing:
-    high-detail text/controls stay at 1.0x while large low-edge media regions
-    downscale gently before packing — preserving exact coordinate mapping.
+    When ``salience_scaling=True`` or ``query_scores`` is supplied, uses
+    Mixed-Resolution Salience Packing: high-detail or query-matched tiles stay
+    at 1.0x while large low-priority panels downscale gently before packing —
+    preserving exact coordinate mapping.
     """
     rgb_img = ensure_rgb(img)
     orig_w, orig_h = rgb_img.size
@@ -1003,10 +1018,11 @@ def pack_regions_atlas(
         mapper = CoordinateMapper(mode="identity", orig_size=(orig_w, orig_h), comp_size=(orig_w, orig_h))
         return rgb_img.copy(), mapper, []
 
-    # Prepare per-tile target dimensions (mixed-resolution when salience_scaling=True)
+    use_mixed = salience_scaling or (query_scores is not None)
     tile_specs: List[Tuple[Region, int, int]] = []
     for r in regions:
-        s = _salience_tile_scale(r) if salience_scaling else 1.0
+        q_score = query_scores.get(r.id) if query_scores is not None else None
+        s = _salience_tile_scale(r, query_score=q_score) if use_mixed else 1.0
         tw = max(16, int(round(r.orig_bbox.width * s)))
         th = max(16, int(round(r.orig_bbox.height * s)))
         tile_specs.append((r, tw, th))

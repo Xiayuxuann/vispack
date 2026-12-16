@@ -34,6 +34,8 @@ def _cmd_compress(args: argparse.Namespace) -> int:
         max_regions=args.max_regions,
         granularity=args.granularity,
         salience_scaling=args.salience,
+        query=args.query,
+        compute_bytes=True,
         output_format=args.format,
     )
 
@@ -68,7 +70,8 @@ def _cmd_compress(args: argparse.Namespace) -> int:
         )
         print(
             f"Tokens ({args.provider}): {p_stats['original_tokens']} -> {p_stats['compressed_tokens']} "
-            f"(-{p_stats['reduction_pct']}%, saved {p_stats['saved_tokens']} tokens)"
+            f"(-{p_stats['reduction_pct']}%, saved {p_stats['saved_tokens']} tokens | "
+            f"~${p_stats['saved_usd_per_1k_steps']:.2f} saved / 1k steps)"
         )
         if result.quality is not None:
             print(
@@ -289,6 +292,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--salience",
         action="store_true",
         help="Enable mixed-resolution salience scaling in ROI atlas mode",
+    )
+    p_comp.add_argument(
+        "--query",
+        default=None,
+        help="Optional NLP task intent (e.g. 'click Save button') for query-aware ROI prioritization",
     )
     p_comp.add_argument(
         "--format",

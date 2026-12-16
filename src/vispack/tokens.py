@@ -135,11 +135,21 @@ def estimate_all_providers(width: int, height: int) -> Dict[str, int]:
     }
 
 
+# Representative public input token pricing (USD per 1M input tokens)
+# Used for illustrative cost-per-1,000-steps reporting.
+PROVIDER_INPUT_USD_PER_1M: Dict[str, float] = {
+    "claude": 3.00,   # Claude Sonnet tier
+    "openai": 2.50,   # GPT-4o / 4.1 tier
+    "gemini": 0.30,   # Gemini Flash tier
+    "qwen": 0.40,     # Qwen-VL hosted tier
+}
+
+
 def compute_savings(
     orig_size: tuple[int, int],
     comp_size: tuple[int, int],
 ) -> Dict[str, Dict[str, float | int]]:
-    """Compare original vs compressed vision token counts across all providers."""
+    """Compare original vs compressed vision token counts & USD cost per 1k steps."""
     orig = estimate_all_providers(*orig_size)
     comp = estimate_all_providers(*comp_size)
     report: Dict[str, Dict[str, float | int]] = {}
@@ -148,10 +158,13 @@ def compute_savings(
         c_tok = comp[name]
         saved = max(0, o_tok - c_tok)
         pct = round((saved / o_tok) * 100.0, 2) if o_tok > 0 else 0.0
+        rate = PROVIDER_INPUT_USD_PER_1M.get(name, 1.0)
+        saved_usd_per_1k = round((saved * 1000 / 1_000_000.0) * rate, 4)
         report[name] = {
             "original_tokens": o_tok,
             "compressed_tokens": c_tok,
             "saved_tokens": saved,
             "reduction_pct": pct,
+            "saved_usd_per_1k_steps": saved_usd_per_1k,
         }
     return report

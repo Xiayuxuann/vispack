@@ -291,7 +291,7 @@ def run() -> None:
     ms_gh = (time.perf_counter() - t0) * 1000
     rows.append(
         {
-            "scenario": "Real GitHub Webpage (Browser)",
+            "scenario": "Real GitHub Webpage (auto)",
             "mode": gh_res.mode,
             "orig_size": f"{real_gh.size[0]}x{real_gh.size[1]}",
             "comp_size": f"{gh_res.compressed_size[0]}x{gh_res.compressed_size[1]}",
@@ -302,6 +302,31 @@ def run() -> None:
             "qwen_pct": gh_res.token_savings["qwen"]["reduction_pct"],
             "ssim": round(gh_res.quality.ssim_score, 3) if gh_res.quality else 1.0,
             "latency_ms": round(ms_gh, 1),
+        }
+    )
+
+    # 2. Real GitHub Webpage with NLP Query-Aware Salience
+    t0 = time.perf_counter()
+    gh_q = compress_image(
+        real_gh,
+        mode="auto",
+        query="click top navigation search bar",
+        provider="claude",
+    )
+    ms_ghq = (time.perf_counter() - t0) * 1000
+    rows.append(
+        {
+            "scenario": "Real GitHub Webpage (query-aware)",
+            "mode": gh_q.mode,
+            "orig_size": f"{real_gh.size[0]}x{real_gh.size[1]}",
+            "comp_size": f"{gh_q.compressed_size[0]}x{gh_q.compressed_size[1]}",
+            "claude_orig": gh_q.token_savings["claude"]["original_tokens"],
+            "claude_comp": gh_q.token_savings["claude"]["compressed_tokens"],
+            "claude_pct": gh_q.token_savings["claude"]["reduction_pct"],
+            "openai_pct": gh_q.token_savings["openai"]["reduction_pct"],
+            "qwen_pct": gh_q.token_savings["qwen"]["reduction_pct"],
+            "ssim": round(gh_q.quality.ssim_score, 3) if gh_q.quality else 1.0,
+            "latency_ms": round(ms_ghq, 1),
         }
     )
 
