@@ -195,3 +195,74 @@ def test_mcp_server_instantiation() -> None:
     server = create_server()
     assert server is not None
     assert BBox(0, 0, 10, 10).iou(BBox(5, 5, 15, 15)) > 0.1
+
+
+def test_fine_granularity_and_salience_atlas() -> None:
+    img = _make_sparse_ui_screenshot()
+    coarse = compress_image(img, mode="som", granularity="coarse")
+    fine = compress_image(img, mode="som", granularity="fine")
+    # Fine mode detects inner controls inside the central settings card
+    assert len(fine.regions) > len(coarse.regions)
+
+    # Salience mixed-resolution atlas preserves exact coordinate round-tripping
+    sal = compress_image(img, mode="atlas", salience_scaling=True)
+    assert sal.quality is not None
+    assert sal.quality.ssim_score > 0.80
+    assert sal.quality.edge_preservation_ratio > 0.70
+
+    comp_pt = sal.map_to_compressed(780, 524)
+    assert comp_pt is not None
+    back_pt = sal.map_to_original(*comp_pt)
+    assert back_pt is not None
+    assert abs(back_pt[0] - 780) <= 4
+    assert abs(back_pt[1] - 524) <= 4
+
+
+def test_animated_gif_recording_and_html_report(tmp_path: Path) -> None:
+    from vispack import compress_recording
+
+    f0 = _make_sparse_ui_screenshot((960, 540))
+    f1 = f0.copy()
+    # Tiny 2x2 cursor blink so GIF encoder preserves frame as distinct while vispack dedups it
+    ImageDraw.Draw(f1).rectangle([20, 20, 22, 22], fill=(255, 255, 255))
+    f2 = f0.copy()
+    ImageDraw.Draw(f2).rectangle([400, 220, 620, 320], fill=(220, 38, 38))
+    f3 = f2.copy()
+    ImageDraw.Draw(f3).rectangle([20, 20, 22, 22], fill=(255, 255, 255))
+    gif_path = tmp_path / "trace.gif"
+    f0.save(gif_path, save_all=True, append_images=[f1, f2, f3], duration=200, loop=0)
+
+    seq = compress_recording(gif_path, provider="claude")
+    assert seq.total_frames == 4
+    assert seq.dropped_duplicates >= 2
+    assert seq.reduction_pct["claude"] > 70.0
+
+    # Verify CLI recording + HTML report + WebP encoding + setup
+    src = tmp_path / "shot.png"
+    f0.save(src)
+    html_path = tmp_path / "report.html"
+    webp_path = tmp_path / "out.webp"
+    assert (
+        cli_main(
+            [
+                "compress",
+                str(src),
+                "-o",
+                str(webp_path),
+                "--format",
+                "webp",
+                "--html",
+                str(html_path),
+                "--granularity",
+                "fine",
+                "--som",
+            ]
+        )
+        == 0
+    )
+    assert webp_path.exists()
+    html_text = html_path.read_text(encoding="utf-8")
+    assert "vispack" in html_text and "MAPPER" in html_text
+    assert cli_main(["recording", str(gif_path), "-o", str(tmp_path / "rec_out")]) == 0
+    assert cli_main(["setup", "--client", "claude-code"]) == 0
+

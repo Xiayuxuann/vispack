@@ -4,9 +4,10 @@ Compatible with both ``mcp >= 2.0`` (``MCPServer``) and ``mcp 1.x`` (``FastMCP``
 Exposes a progressive "Glance -> Zoom -> Act" visual workflow:
   1. compress_visual_context: compress screenshot/image + emit Set-of-Mark layout manifest
   2. diff_screenshots: return only changed visual regions between two steps
-  3. inspect_region: progressive full-resolution zoom into any region #id
-  4. map_coordinates: translate (x, y) from compressed image back to original screen pixels
-  5. estimate_vision_tokens: inspect token costs across Claude / OpenAI / Gemini / Qwen
+  3. compress_recording_tool: deduplicate & delta-compress an animated GIF/WebP recording
+  4. inspect_region: progressive full-resolution zoom into any region #id
+  5. map_coordinates: translate (x, y) from compressed image back to original screen pixels
+  6. estimate_vision_tokens: inspect token costs across Claude / OpenAI / Gemini / Qwen
 """
 
 from __future__ import annotations
@@ -19,15 +20,16 @@ from typing import Any, Dict, List, Optional
 from vispack.cv_engine import CoordinateMapper
 from vispack.pipeline import (
     CompressionMode,
+    GranularityMode,
     compress_diff,
     compress_image,
+    compress_recording,
     image_to_base64,
     inspect_region_crop,
     load_image,
 )
 from vispack.tokens import ProviderName, estimate_all_providers
 
-# In-memory cache mapping handle_id -> {source_path, manifest} for progressive zoom & coord mapping
 _SESSION_CACHE: Dict[str, Dict[str, Any]] = {}
 _MAX_CACHE_ENTRIES = 64
 
@@ -68,14 +70,16 @@ def create_server():
         provider: ProviderName = "claude",
         target_tokens: Optional[int] = None,
         som: bool = True,
+        granularity: GranularityMode = "coarse",
+        salience_scaling: bool = False,
         enable_ocr: bool = False,
         save_output_path: Optional[str] = None,
     ) -> List[Any]:
-        """Compress a screenshot/image to cut vision tokens by 70-90% before reasoning.
+        """Compress a screenshot/image to cut vision tokens while preserving UI grounding.
 
         Returns the compressed PNG image plus a compact Set-of-Mark layout manifest,
-        exact token savings, and a ``handle_id`` for follow-up ``inspect_region`` or
-        ``map_coordinates`` calls.
+        fidelity metrics, exact token savings, and a ``handle_id`` for follow-up
+        ``inspect_region`` or ``map_coordinates`` calls.
         """
         result = compress_image(
             image_path,
@@ -83,6 +87,8 @@ def create_server():
             provider=provider,
             target_tokens=target_tokens,
             som=som,
+            granularity=granularity,
+            salience_scaling=salience_scaling,
             enable_ocr=enable_ocr,
         )
         if save_output_path:
@@ -100,15 +106,16 @@ def create_server():
             "compressed_size": list(result.compressed_size),
             "pixel_reduction_pct": manifest["pixel_reduction_pct"],
             "token_savings": result.token_savings,
+            "quality": manifest.get("quality"),
             "region_count": len(result.regions),
             "compact_layout": result.compact_layout,
-            "tip": "Use inspect_region(handle_id, region_id) to zoom into any #id at full resolution, or map_coordinates(handle_id, x, y) to map clicks back to original screen pixels.",
+            "tip": "Call inspect_region(handle_id, region_id) for full-res zoom, or map_coordinates(handle_id, x, y) for exact screen clicks.",
         }
 
         return [
             types.ImageContent(
                 type="image",
-                data=image_to_base64(result.image, fmt="PNG"),
+                data=image_to_base64(result.image, fmt="png"),
                 mimeType="image/png",
             ),
             types.TextContent(
@@ -124,10 +131,7 @@ def create_server():
         provider: ProviderName = "claude",
         enable_ocr: bool = False,
     ) -> List[Any]:
-        """Compare two consecutive screenshots and return only the changed visual regions.
-
-        Dramatically cuts vision tokens (85-97%) during multi-step GUI or browser workflows.
-        """
+        """Compare two consecutive screenshots and return only the changed visual regions."""
         result = compress_diff(
             prev_image_path,
             curr_image_path,
@@ -149,7 +153,7 @@ def create_server():
         return [
             types.ImageContent(
                 type="image",
-                data=image_to_base64(result.image, fmt="PNG"),
+                data=image_to_base64(result.image, fmt="png"),
                 mimeType="image/png",
             ),
             types.TextContent(
@@ -157,6 +161,59 @@ def create_server():
                 text=json.dumps(summary, indent=2, ensure_ascii=False),
             ),
         ]
+
+    @server.tool()
+    def compress_recording_file(
+        recording_path: str,
+        provider: ProviderName = "claude",
+        max_frames: int = 20,
+        sample_stride: int = 1,
+    ) -> List[Any]:
+        """Deduplicate and delta-compress an animated GIF or WebP screen recording."""
+        seq = compress_recording(
+            recording_path,
+            provider=provider,
+            max_frames=max_frames,
+            sample_stride=sample_stride,
+        )
+        blocks: List[Any] = []
+        frame_summaries = []
+        for item in seq.items[:8]:
+            blocks.append(
+                types.ImageContent(
+                    type="image",
+                    data=image_to_base64(item.result.image, fmt="png"),
+                    mimeType="image/png",
+                )
+            )
+            frame_summaries.append(
+                {
+                    "frame_index": item.index,
+                    "kind": item.kind,
+                    "mode": item.result.mode,
+                    "compressed_size": list(item.result.compressed_size),
+                    "layout": item.result.compact_layout,
+                }
+            )
+        blocks.append(
+            types.TextContent(
+                type="text",
+                text=json.dumps(
+                    {
+                        "total_frames": seq.total_frames,
+                        "kept_frames": seq.kept_frames,
+                        "dropped_duplicates": seq.dropped_duplicates,
+                        "total_original_tokens": seq.total_original_tokens,
+                        "total_compressed_tokens": seq.total_compressed_tokens,
+                        "reduction_pct": seq.reduction_pct,
+                        "returned_frames": frame_summaries,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+            )
+        )
+        return blocks
 
     @server.tool()
     def inspect_region(
@@ -182,7 +239,7 @@ def create_server():
         return [
             types.ImageContent(
                 type="image",
-                data=image_to_base64(crop, fmt="PNG"),
+                data=image_to_base64(crop, fmt="png"),
                 mimeType="image/png",
             ),
             types.TextContent(

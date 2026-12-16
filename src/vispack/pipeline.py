@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
@@ -23,11 +22,15 @@ from vispack.cv_engine import (
     render_som_overlay,
     trim_and_collapse_whitespace,
 )
+from vispack.media import OutputFormat, encode_image_bytes, extract_animation_frames, extract_pdf_pages
 from vispack.ocr_bridge import OCRCallback, OptionalOCRBridge, format_compact_layout
+from vispack.quality import QualityReport, evaluate_visual_quality
+from vispack.report import render_html_report
 from vispack.tokens import ProviderName, compute_savings, estimate_tokens
 
 ImageInput = Union[str, Path, Image.Image]
 CompressionMode = Literal["auto", "trim", "atlas", "som", "adaptive"]
+GranularityMode = Literal["coarse", "fine"]
 
 
 def load_image(source: ImageInput) -> Image.Image:
@@ -41,19 +44,9 @@ def load_image(source: ImageInput) -> Image.Image:
         return ensure_rgb(img.copy())
 
 
-def image_to_png_bytes(img: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
-
-
-def image_to_base64(img: Image.Image, fmt: str = "PNG") -> str:
-    buf = io.BytesIO()
-    if fmt.upper() == "JPEG":
-        ensure_rgb(img).save(buf, format="JPEG", quality=88, optimize=True)
-    else:
-        img.save(buf, format="PNG", optimize=True)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+def image_to_base64(img: Image.Image, fmt: OutputFormat = "png", quality: int = 88) -> str:
+    raw, _ = encode_image_bytes(img, fmt=fmt, quality=quality)
+    return base64.b64encode(raw).decode("ascii")
 
 
 @dataclass
@@ -70,6 +63,8 @@ class CompressionResult:
     compact_layout: str
     ocr_backend: str = "none"
     changed_ratio: Optional[float] = None
+    quality: Optional[QualityReport] = None
+    byte_stats: Optional[Dict[str, float | int | str]] = None
 
     def map_to_original(self, x: float, y: float) -> Optional[Tuple[int, int]]:
         """Map a click coordinate on the compressed image back to original pixels."""
@@ -79,8 +74,12 @@ class CompressionResult:
         """Map an original screen coordinate onto the compressed image."""
         return self.mapper.to_compressed(x, y)
 
+    def to_html_report(self, orig_source: ImageInput) -> str:
+        """Render a self-contained interactive HTML coordinate-mapping inspection report."""
+        return render_html_report(load_image(orig_source), self)
+
     def to_manifest(self) -> Dict[str, Any]:
-        """Serialize regions, mapper, and token savings to a JSON-friendly dict."""
+        """Serialize regions, mapper, quality, and token savings to a JSON-friendly dict."""
         data: Dict[str, Any] = {
             "mode": self.mode,
             "original_size": list(self.original_size),
@@ -99,6 +98,10 @@ class CompressionResult:
         }
         if self.changed_ratio is not None:
             data["changed_pixel_ratio"] = round(self.changed_ratio, 4)
+        if self.quality is not None:
+            data["quality"] = self.quality.to_dict()
+        if self.byte_stats is not None:
+            data["byte_stats"] = self.byte_stats
         return data
 
 
@@ -113,7 +116,7 @@ class SequenceItem:
 
 @dataclass
 class SequenceResult:
-    """Output of compressing a multi-step GUI trace or video frame sequence."""
+    """Output of compressing a multi-step GUI trace, animated GIF, PDF, or video frames."""
 
     total_frames: int
     kept_frames: int
@@ -134,6 +137,10 @@ def compress_image(
     enable_ocr: bool = False,
     custom_ocr: Optional[OCRCallback] = None,
     max_regions: int = 24,
+    granularity: GranularityMode = "coarse",
+    salience_scaling: bool = False,
+    compute_quality: bool = True,
+    output_format: OutputFormat = "png",
 ) -> CompressionResult:
     """Compress a single image/screenshot into a token-efficient visual context.
 
@@ -142,13 +149,21 @@ def compress_image(
     - ``atlas``: Detect high-entropy UI/content ROIs and 2D-pack them into a dense sprite atlas.
     - ``som``: Trim whitespace, detect UI regions, and draw Set-of-Mark ID tags.
     - ``adaptive``: Entropy-aware scaling to fit ``target_tokens`` or ``max_edge``.
-    - ``auto``: Evaluates ``trim`` vs ``atlas`` and picks the strategy with higher token savings
-      while preserving structural readability.
+    - ``auto``: Evaluates ``trim`` vs ``atlas`` and picks the lowest-token strategy while
+      protecting text legibility.
     """
     orig_img = load_image(source)
     orig_size = orig_img.size
 
-    regions = detect_ui_regions(orig_img, max_regions=max_regions)
+    # Atlas works best on non-overlapping coarse containers; SoM/trim can use fine controls
+    detect_granularity: GranularityMode = (
+        "coarse" if mode == "atlas" else granularity
+    )
+    regions = detect_ui_regions(
+        orig_img,
+        max_regions=max_regions,
+        granularity=detect_granularity,
+    )
 
     ocr_bridge = OptionalOCRBridge(custom_ocr=custom_ocr) if (enable_ocr or custom_ocr) else None
     if ocr_bridge is not None:
@@ -156,6 +171,7 @@ def compress_image(
     ocr_backend = ocr_bridge.backend_name if ocr_bridge is not None else "none"
 
     chosen_mode: str = mode
+    eval_img: Optional[Image.Image] = None
     if mode == "adaptive":
         comp_img = orig_img.copy()
         mapper = CoordinateMapper(mode="identity", orig_size=orig_size, comp_size=orig_size)
@@ -164,6 +180,7 @@ def compress_image(
         comp_img, mapper = adaptive_scale_to_budget(
             comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
         )
+        eval_img = comp_img
         if som and regions:
             comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
     elif mode == "trim":
@@ -172,6 +189,7 @@ def compress_image(
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
             )
+        eval_img = comp_img
         if som and regions:
             comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
     elif mode == "som":
@@ -180,52 +198,84 @@ def compress_image(
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
             )
+        eval_img = comp_img
         if regions:
             comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
     elif mode == "atlas":
-        comp_img, mapper, regions = pack_regions_atlas(orig_img, regions, draw_badges=True)
+        comp_img, mapper, regions = pack_regions_atlas(
+            orig_img,
+            regions,
+            draw_badges=True,
+            salience_scaling=salience_scaling,
+        )
         if target_tokens is not None or max_edge is not None:
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
             )
+        eval_img = comp_img
     elif mode == "auto":
         orig_tok = estimate_tokens(*orig_size, provider=provider).tokens
         trim_img, trim_mapper = trim_and_collapse_whitespace(orig_img)
         trim_tok = estimate_tokens(*trim_img.size, provider=provider).tokens
 
+        coarse_regions = (
+            regions
+            if detect_granularity == "coarse"
+            else detect_ui_regions(orig_img, max_regions=max_regions, granularity="coarse")
+        )
         atlas_img, atlas_mapper, atlas_regions = pack_regions_atlas(
-            orig_img, regions, draw_badges=True
+            orig_img,
+            coarse_regions,
+            draw_badges=True,
+            salience_scaling=salience_scaling,
         )
         atlas_tok = estimate_tokens(*atlas_img.size, provider=provider).tokens
 
-        # Prefer atlas when it saves meaningfully more tokens than whitespace trim
-        if regions and atlas_tok < trim_tok * 0.88:
-            chosen_mode = "auto:atlas"
+        if coarse_regions and atlas_tok < trim_tok * 0.88:
+            chosen_mode = "auto:salience_atlas" if salience_scaling else "auto:atlas"
             comp_img, mapper, regions = atlas_img, atlas_mapper, atlas_regions
+            eval_img = comp_img
         else:
             chosen_mode = "auto:trim"
             comp_img, mapper = trim_img, trim_mapper
+            eval_img = comp_img
             if som and regions:
                 comp_img = render_som_overlay(comp_img, regions, mapper=mapper, use_packed=False)
 
-        # Guard against aspect-ratio token inflation or dense screens where structural
-        # pruning alone saves < 25%: apply gentle entropy-aware scaling within legible bounds.
         cur_tok = estimate_tokens(*comp_img.size, provider=provider).tokens
         if target_tokens is not None or max_edge is not None:
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=target_tokens, provider=provider, max_edge=max_edge
             )
+            eval_img = comp_img
         elif cur_tok > orig_tok * 0.75:
             auto_budget = max(256, int(orig_tok * 0.65))
             comp_img, mapper = adaptive_scale_to_budget(
                 comp_img, mapper, target_tokens=auto_budget, provider=provider, max_edge=1280
             )
+            eval_img = comp_img
             chosen_mode = f"{chosen_mode}+adaptive"
     else:
         raise ValueError(f"Unsupported compression mode: {mode!r}")
 
     savings = compute_savings(orig_size, comp_img.size)
     compact_layout = format_compact_layout(regions, orig_size, comp_img.size, chosen_mode)
+    qual = (
+        evaluate_visual_quality(orig_img, eval_img or comp_img, regions, mapper)
+        if compute_quality
+        else None
+    )
+
+    orig_bytes, _ = encode_image_bytes(orig_img, fmt="png")
+    comp_bytes, comp_mime = encode_image_bytes(comp_img, fmt=output_format)
+    byte_red = round((1.0 - len(comp_bytes) / max(1, len(orig_bytes))) * 100.0, 2)
+    byte_stats: Dict[str, float | int | str] = {
+        "format": output_format,
+        "mime_type": comp_mime,
+        "original_bytes": len(orig_bytes),
+        "compressed_bytes": len(comp_bytes),
+        "byte_reduction_pct": byte_red,
+    }
 
     return CompressionResult(
         mode=chosen_mode,
@@ -237,6 +287,8 @@ def compress_image(
         token_savings=savings,
         compact_layout=compact_layout,
         ocr_backend=ocr_backend,
+        quality=qual,
+        byte_stats=byte_stats,
     )
 
 
@@ -248,12 +300,9 @@ def compress_diff(
     min_area: int = 256,
     enable_ocr: bool = False,
     custom_ocr: Optional[OCRCallback] = None,
+    compute_quality: bool = True,
 ) -> CompressionResult:
-    """Pack only the changed visual regions between two consecutive screenshots.
-
-    Ideal for multi-step GUI / browser agents where 85-98% of the screen stays
-    unchanged across actions.
-    """
+    """Pack only the changed visual regions between two consecutive screenshots."""
     prev_img = load_image(prev_source)
     curr_img = load_image(curr_source)
     orig_size = curr_img.size
@@ -268,7 +317,6 @@ def compress_diff(
     ocr_backend = ocr_bridge.backend_name if ocr_bridge is not None else "none"
 
     if not changed_regions:
-        # Tiny 64x32 unchanged placeholder image
         placeholder = Image.new("RGB", (64, 32), (24, 24, 28))
         mapper = CoordinateMapper(mode="atlas", orig_size=orig_size, comp_size=(64, 32), atlas_entries=[])
         savings = compute_savings(orig_size, placeholder.size)
@@ -286,7 +334,6 @@ def compress_diff(
             changed_ratio=0.0,
         )
 
-    # If >55% of the screen changed, fall back to full auto compression on curr_img
     if changed_ratio > 0.55:
         res = compress_image(
             curr_img,
@@ -294,6 +341,7 @@ def compress_diff(
             provider=provider,
             enable_ocr=enable_ocr,
             custom_ocr=custom_ocr,
+            compute_quality=compute_quality,
         )
         res.mode = f"diff:full({res.mode})"
         res.changed_ratio = changed_ratio
@@ -304,6 +352,7 @@ def compress_diff(
     )
     savings = compute_savings(orig_size, delta_img.size)
     layout = format_compact_layout(packed_regions, orig_size, delta_img.size, "diff:delta")
+    qual = evaluate_visual_quality(curr_img, delta_img, packed_regions, mapper) if compute_quality else None
 
     return CompressionResult(
         mode="diff:delta",
@@ -316,6 +365,7 @@ def compress_diff(
         compact_layout=layout,
         ocr_backend=ocr_backend,
         changed_ratio=changed_ratio,
+        quality=qual,
     )
 
 
@@ -355,17 +405,16 @@ def compress_sequence(
 
         cur_hash = dhash(img)
         if prev_kept_hash is not None and hamming_distance(prev_kept_hash, cur_hash) <= dedup_hamming:
-            # Verify via pixel diff to avoid accidentally dropping subtle important popups
             changed_regions, _ = compute_visual_diff(prev_kept_img, img, min_area=400)  # type: ignore[arg-type]
             if not changed_regions:
                 dropped += 1
                 continue
 
         if prev_kept_img is None or not use_diff:
-            res = compress_image(img, mode=mode, provider=provider)
+            res = compress_image(img, mode=mode, provider=provider, compute_quality=False)
             items.append(SequenceItem(index=idx, kind="keyframe", result=res))
         else:
-            res = compress_diff(prev_kept_img, img, provider=provider)
+            res = compress_diff(prev_kept_img, img, provider=provider, compute_quality=False)
             kind: Literal["keyframe", "delta"] = "delta" if res.mode == "diff:delta" else "keyframe"
             items.append(SequenceItem(index=idx, kind=kind, result=res))
 
@@ -389,6 +438,43 @@ def compress_sequence(
         total_original_tokens=orig_totals,
         total_compressed_tokens=comp_totals,
         reduction_pct=reduction_pct,
+    )
+
+
+def compress_recording(
+    source: Union[str, Path],
+    provider: ProviderName = "claude",
+    max_frames: int = 60,
+    sample_stride: int = 1,
+    dedup_hamming: int = 3,
+    mode: CompressionMode = "auto",
+) -> SequenceResult:
+    """Compress an animated GIF or WebP screen recording into deduplicated keyframes + deltas."""
+    frames = extract_animation_frames(source, max_frames=max_frames, sample_stride=sample_stride)
+    return compress_sequence(
+        frames,
+        provider=provider,
+        dedup_hamming=dedup_hamming,
+        use_diff=True,
+        mode=mode,
+    )
+
+
+def compress_pdf(
+    source: Union[str, Path],
+    provider: ProviderName = "claude",
+    dpi: int = 150,
+    max_pages: int = 30,
+    mode: CompressionMode = "auto",
+) -> SequenceResult:
+    """Render and visually compress PDF pages (requires optional pypdfium2 or PyMuPDF)."""
+    pages = extract_pdf_pages(source, dpi=dpi, max_pages=max_pages)
+    return compress_sequence(
+        pages,
+        provider=provider,
+        dedup_hamming=1,
+        use_diff=False,
+        mode=mode,
     )
 
 

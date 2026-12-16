@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import List, Optional
 
 from vispack import __version__
+from vispack.media import encode_image_bytes
 from vispack.pipeline import (
     compress_diff,
     compress_image,
+    compress_pdf,
+    compress_recording,
     compress_sequence,
     inspect_region_crop,
     load_image,
@@ -29,19 +32,29 @@ def _cmd_compress(args: argparse.Namespace) -> int:
         som=args.som,
         enable_ocr=args.ocr,
         max_regions=args.max_regions,
+        granularity=args.granularity,
+        salience_scaling=args.salience,
+        output_format=args.format,
     )
 
+    ext = "jpg" if args.format == "jpeg" else args.format
     out_path = Path(args.output) if args.output else Path(args.input).with_name(
-        f"{Path(args.input).stem}.vispack.png"
+        f"{Path(args.input).stem}.vispack.{ext}"
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    result.image.save(out_path, format="PNG", optimize=True)
+    raw_bytes, _ = encode_image_bytes(result.image, fmt=args.format)
+    out_path.write_bytes(raw_bytes)
 
     manifest = result.to_manifest()
     if args.manifest:
         mpath = Path(args.manifest)
         mpath.parent.mkdir(parents=True, exist_ok=True)
         mpath.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    if args.html:
+        hpath = Path(args.html)
+        hpath.parent.mkdir(parents=True, exist_ok=True)
+        hpath.write_text(result.to_html_report(args.input), encoding="utf-8")
 
     p_stats = result.token_savings[args.provider]
     if args.json:
@@ -57,7 +70,19 @@ def _cmd_compress(args: argparse.Namespace) -> int:
             f"Tokens ({args.provider}): {p_stats['original_tokens']} -> {p_stats['compressed_tokens']} "
             f"(-{p_stats['reduction_pct']}%, saved {p_stats['saved_tokens']} tokens)"
         )
-        print(f"Detected regions: {len(result.regions)} | OCR backend: {result.ocr_backend}")
+        if result.quality is not None:
+            print(
+                f"Quality: SSIM={result.quality.ssim_score:.3f} | "
+                f"Edge preservation={result.quality.edge_preservation_ratio * 100:.1f}% | "
+                f"{result.quality.text_legibility_grade}"
+            )
+        if result.byte_stats is not None:
+            print(
+                f"Payload ({result.byte_stats['format']}): {result.byte_stats['original_bytes']:,} B -> "
+                f"{result.byte_stats['compressed_bytes']:,} B (-{result.byte_stats['byte_reduction_pct']}%)"
+            )
+        if args.html:
+            print(f"Interactive HTML report -> {args.html}")
         if args.print_layout:
             print("\n" + result.compact_layout)
     return 0
@@ -101,29 +126,7 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_sequence(args: argparse.Namespace) -> int:
-    paths: List[Path] = []
-    for raw in args.inputs:
-        p = Path(raw)
-        if p.is_dir():
-            for ext in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
-                paths.extend(sorted(p.glob(ext)))
-        else:
-            paths.append(p)
-
-    if not paths:
-        print("No images found.", file=sys.stderr)
-        return 1
-
-    seq = compress_sequence(
-        paths,
-        provider=args.provider,
-        dedup_hamming=args.dedup_hamming,
-        use_diff=not args.no_diff,
-        mode=args.mode,
-    )
-
-    out_dir = Path(args.output_dir)
+def _write_sequence_outputs(seq, out_dir: Path, provider: str, emit_json: bool) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     summary_items = []
     for item in seq.items:
@@ -154,7 +157,7 @@ def _cmd_sequence(args: argparse.Namespace) -> int:
         json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    if args.json:
+    if emit_json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         print(
@@ -162,12 +165,52 @@ def _cmd_sequence(args: argparse.Namespace) -> int:
             f"(dropped {seq.dropped_duplicates} duplicates)"
         )
         print(
-            f"Total tokens ({args.provider}): {seq.total_original_tokens[args.provider]} -> "
-            f"{seq.total_compressed_tokens[args.provider]} "
-            f"(-{seq.reduction_pct[args.provider]}%)"
+            f"Total tokens ({provider}): {seq.total_original_tokens[provider]} -> "
+            f"{seq.total_compressed_tokens[provider]} "
+            f"(-{seq.reduction_pct[provider]}%)"
         )
         print(f"Outputs written to {out_dir}")
     return 0
+
+
+def _cmd_sequence(args: argparse.Namespace) -> int:
+    paths: List[Path] = []
+    for raw in args.inputs:
+        p = Path(raw)
+        if p.is_dir():
+            for ext in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+                paths.extend(sorted(p.glob(ext)))
+        else:
+            paths.append(p)
+
+    if not paths:
+        print("No images found.", file=sys.stderr)
+        return 1
+
+    seq = compress_sequence(
+        paths,
+        provider=args.provider,
+        dedup_hamming=args.dedup_hamming,
+        use_diff=not args.no_diff,
+        mode=args.mode,
+    )
+    return _write_sequence_outputs(seq, Path(args.output_dir), args.provider, args.json)
+
+
+def _cmd_recording(args: argparse.Namespace) -> int:
+    src = Path(args.input)
+    if src.suffix.lower() == ".pdf":
+        seq = compress_pdf(src, provider=args.provider, dpi=args.dpi, max_pages=args.max_frames, mode=args.mode)
+    else:
+        seq = compress_recording(
+            src,
+            provider=args.provider,
+            max_frames=args.max_frames,
+            sample_stride=args.stride,
+            dedup_hamming=args.dedup_hamming,
+            mode=args.mode,
+        )
+    return _write_sequence_outputs(seq, Path(args.output_dir), args.provider, args.json)
 
 
 def _cmd_estimate(args: argparse.Namespace) -> int:
@@ -195,6 +238,20 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_setup(args: argparse.Namespace) -> int:
+    snippet = {
+        "mcpServers": {
+            "vispack": {
+                "command": sys.executable,
+                "args": ["-m", "vispack.mcp_server"],
+            }
+        }
+    }
+    print(f"# vispack MCP configuration ({args.client})")
+    print(json.dumps(snippet, indent=2))
+    return 0
+
+
 def _cmd_mcp(_args: argparse.Namespace) -> int:
     from vispack.mcp_server import main as mcp_main
 
@@ -213,13 +270,31 @@ def build_parser() -> argparse.ArgumentParser:
     # compress
     p_comp = sub.add_parser("compress", help="Compress a screenshot or image for VLM input")
     p_comp.add_argument("input", help="Path to input image")
-    p_comp.add_argument("-o", "--output", help="Path to output compressed PNG")
+    p_comp.add_argument("-o", "--output", help="Path to output compressed image")
     p_comp.add_argument("-m", "--manifest", help="Optional path to save JSON layout & coordinate manifest")
+    p_comp.add_argument("--html", help="Optional path to save interactive HTML coordinate-mapping report")
     p_comp.add_argument(
         "--mode",
         choices=["auto", "trim", "atlas", "som", "adaptive"],
         default="auto",
         help="Compression strategy (default: auto)",
+    )
+    p_comp.add_argument(
+        "--granularity",
+        choices=["coarse", "fine"],
+        default="coarse",
+        help="Region granularity: coarse (cards/panels) or fine (inner buttons/inputs)",
+    )
+    p_comp.add_argument(
+        "--salience",
+        action="store_true",
+        help="Enable mixed-resolution salience scaling in ROI atlas mode",
+    )
+    p_comp.add_argument(
+        "--format",
+        choices=["png", "webp", "jpeg"],
+        default="png",
+        help="Output image encoding format (default: png)",
     )
     p_comp.add_argument(
         "--provider",
@@ -260,6 +335,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_seq.add_argument("--json", action="store_true", help="Emit JSON summary")
     p_seq.set_defaults(func=_cmd_sequence)
 
+    # recording / pdf
+    p_rec = sub.add_parser("recording", help="Compress an animated GIF/WebP screen recording or PDF document")
+    p_rec.add_argument("input", help="Path to .gif, .webp, or .pdf file")
+    p_rec.add_argument("-o", "--output-dir", default="vispack_recording_out", help="Output directory")
+    p_rec.add_argument("--mode", choices=["auto", "trim", "atlas", "som", "adaptive"], default="auto")
+    p_rec.add_argument("--provider", choices=["claude", "openai", "gemini", "qwen"], default="claude")
+    p_rec.add_argument("--max-frames", type=int, default=60, help="Max frames/pages to extract")
+    p_rec.add_argument("--stride", type=int, default=1, help="Frame sampling stride for GIF/WebP")
+    p_rec.add_argument("--dpi", type=int, default=150, help="Render DPI for PDF input")
+    p_rec.add_argument("--dedup-hamming", type=int, default=3, help="dHash Hamming dedup threshold")
+    p_rec.add_argument("--json", action="store_true", help="Emit JSON summary")
+    p_rec.set_defaults(func=_cmd_recording)
+
     # estimate
     p_est = sub.add_parser("estimate", help="Estimate vision tokens across OpenAI/Claude/Gemini/Qwen")
     p_est.add_argument("input", help="Path to image")
@@ -274,6 +362,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("-o", "--output", help="Output crop path")
     p_ins.add_argument("--pad", type=int, default=8, help="Padding pixels around crop")
     p_ins.set_defaults(func=_cmd_inspect)
+
+    # setup
+    p_setup = sub.add_parser("setup", help="Print ready-to-paste MCP configuration for your coding agent")
+    p_setup.add_argument(
+        "--client",
+        choices=["claude-code", "cursor", "antigravity", "codex", "generic"],
+        default="claude-code",
+    )
+    p_setup.set_defaults(func=_cmd_setup)
 
     # mcp
     p_mcp = sub.add_parser("mcp", help="Run the vispack MCP server over stdio")

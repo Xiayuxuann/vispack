@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vispack"
-version = "0.1.0"
+version = "0.2.0"
 description = "Visual Context Compressor & MCP Server for Multimodal and GUI Agents — cut vision tokens by 70-90% while preserving UI grounding accuracy."
 readme = "README.md"
 license = {text = "MIT"}
@@ -49,6 +49,9 @@ mcp = [
 ocr = [
     "rapidocr-onnxruntime>=1.3.0",
 ]
+pdf = [
+    "pypdfium2>=4.0.0",
+]
 dev = [
     "pytest>=8.0.0",
     "mcp>=1.2.0",
@@ -56,6 +59,7 @@ dev = [
 all = [
     "mcp>=1.2.0",
     "rapidocr-onnxruntime>=1.3.0",
+    "pypdfium2>=4.0.0",
 ]
 
 [project.scripts]

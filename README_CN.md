@@ -4,12 +4,12 @@
 
 **面向多模态与 GUI Agent 的视觉上下文压缩器 & MCP Server**
 
-*将视觉 Token 消耗降低 **55% – 91%**，同时保持界面文字清晰与点击坐标 100% 精准映射。*
+*在真实网页截图与多步 GUI 轨迹上将视觉 Token 降低 **32% – 85%+**，同时保持无损文字锐度与 100% 精准像素坐标映射。*
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Version](https://img.shields.io/badge/version-0.2.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-8b5cf6.svg)](https://modelcontextprotocol.io/)
-[![Zero Cloud Telemetry](https://img.shields.io/badge/telemetry-zero-10b981.svg)](#)
+[![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-6366f1.svg)](https://modelcontextprotocol.io/)
 
 [English](README.md) · [简体中文](README_CN.md)
 
@@ -19,20 +19,22 @@
 
 ## 为什么需要 `vispack`？
 
-多模态 Agent、浏览器自动化和 GUI Agent 往往把 **70%～90% 的视觉 Token 浪费在空白边距、纯色背景、宽大稀疏的导航栏以及连续步骤中未发生变化的画面上**。直接发送原始 1080p/4K 截图不仅费钱、拖慢首字延迟，还会因为 VLM 内部强行缩放而导致小字模糊、坐标定位漂移。
+多模态 Agent、浏览器自动化与 GUI Agent 会把大量视觉 Token 消耗在**网页左右留白、空旷的 Hero 间距、浏览器滚动条以及连续操作中未变化的区域**上；直接发送原始 1080p/4K 截图还会迫使模型强行缩放小字，降低点击与读图精度。
 
-**`vispack`** 是一个本地优先、纯 CPU 极速运行的 Python 工具库、CLI 与 **标准 MCP Server**，仅依赖 NumPy + Pillow（零重型 GPU 依赖），在图片进入大模型上下文之前完成视觉压缩与结构化标注，并支持**双向精确像素坐标映射**：
+**`vispack`** 是一个纯 CPU、本地优先的 Python 工具库、CLI、**MCP Server** 与 **Agent Skill**（仅需 NumPy + Pillow，零重型 GPU 依赖），在图片进入大模型上下文之前完成语义区块压缩与锚点标注，并提供**双向像素级坐标映射**：
 
 <p align="center">
-  <img src="docs/assets/demo_comparison.png" alt="vispack 压缩对比演示" width="100%" />
+  <img src="docs/assets/demo_comparison.png" alt="真实 GitHub 网页截图 vispack 压缩前后对比" width="100%" />
 </p>
 
-- **空白与冗余带折叠（`trim`）**：自动检测深色/浅色主题背景，裁去四周留白并折叠内部大块纯色空白带。
-- **2D ROI 图集紧凑拼包（`atlas`）**：基于梯度能量与连通域提取高信息密度 UI 区块，自动切分宽大稀疏的顶部导航栏/侧边栏，用 2D 货架装箱算法拼成极致紧凑的图集。
-- **Set-of-Mark 视觉锚点标注（`som`）**：在区域上绘制高对比度编号标签（`#1`、`#2`…），同步输出精简 NLP 布局清单（如 `#3 [button_or_control] @(1825,28)`），大幅提升定位准确率。
-- **多步视觉差分（`diff`）与序列去重（`sequence`）**：对连续操作截图执行 dHash 去重并只提取变化区域（如弹窗、局部刷新），视觉 Token 可直降 **85% – 91%**。
-- **渐进式“先总览 → 按需高清放大 → 精准点击”工作流（MCP）**：先发送压缩总览，需要看清小字时调用 `inspect_region` 裁剪原图高清局部，再通过 `map_coordinates` 将点击坐标精准还原回原始屏幕像素。
-- **多厂商视觉 Token 精确核算**：内置 **Claude Vision、OpenAI GPT-4o/4.1、Google Gemini、Qwen-VL** 官方分块/Patch 计费公式。
+### 核心特性（`v0.2.0`）
+
+- **真实网页级 CV 引擎**：采用逐行局部背景估计、1–3px CSS 全宽分割线过滤与浏览器右侧滚动条自动剔除，稳定处理深色/浅色多分区真实网页。
+- **2D ROI 图集与混合分辨率显著性拼包（`atlas`、`--salience`）**：自动切分宽大稀疏的导航栏/侧边栏并紧凑装箱；开启 `--salience` 后对低频大图区块温和缩放，文字与按钮保持 1.0× 锐度。
+- **粗/细粒度 Set-of-Mark 视觉锚点（`--som --granularity fine`）**：支持识别顶层卡片（`coarse`）以及卡片内部按钮、输入框等可点击控件（`fine`），同步生成紧凑 NLP 布局清单。
+- **多步视觉差分 & 动态录屏压缩（`diff`、`sequence`、`recording`）**：自动过滤光标闪烁抖动，支持连续截图、GIF/WebP 录屏以及可选 PDF 页面的一键去重与差分压缩。
+- **定量保真度体检 & 交互式 HTML 坐标检查器（`--html`）**：内置 SSIM / PSNR / 边缘锐度保留率评测，一键生成单文件白底交互式 HTML 报告——鼠标悬停压缩图即可在原图上实时显示映射后的精准十字坐标。
+- **即插即用 MCP Server + 跨平台 Agent Skill**：兼容 MCP 1.x / 2.x，内置 [skills/vispack/SKILL.md](skills/vispack/SKILL.md) 与 `vispack setup` 一键配置输出。
 
 ---
 
@@ -41,77 +43,51 @@
 以下数据均可运行 `python benchmarks/run_benchmark.py` 在本地 CPU 一键复现：
 
 <p align="center">
-  <img src="docs/assets/benchmark_chart.png" alt="vispack Benchmark 柱状图" width="90%" />
+  <img src="docs/assets/benchmark_chart.svg" alt="vispack 视觉 Token 节省 Benchmark" width="95%" />
 </p>
 
-| 测试场景 | 压缩策略 | 分辨率变化 | Claude 视觉 Token | OpenAI 节省 | Qwen-VL 节省 | CPU 耗时 |
+| 测试场景 | 策略 | 分辨率变化 | Claude 视觉 Token | OpenAI | Qwen-VL | 区域 SSIM |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| SaaS 网页设置页 (1080p) | `auto:atlas` | `1920x1080 -> 844x742` | **1844 → 835 (-54.7%)** | -30.8% | -68.9% | 206 ms |
-| 数据分析大屏 (1080p) | `auto:atlas+adaptive` | `1920x1080 -> 1033x869` | **1844 → 1197 (-35.1%)** | -30.8% | -56.0% | 248 ms |
-| 技术文档 / PPT 页面 (1080p) | `auto:trim` | `1920x1080 -> 698x457` | **1844 → 426 (-76.9%)** | -61.5% | -84.1% | 186 ms |
-| GUI 连续步骤弹窗 Diff | `diff:delta` | `1920x1080 -> 538x238` | **1844 → 171 (-90.7%)** | -61.5% | -93.2% | 81 ms |
-| 5 步 Agent 操作轨迹 (去重+差分) | `3/5 frames` | `5张 1080p -> 3张紧凑图` | **9220 → 1177 (-87.2%)** | -70.8% | -91.1% | 619 ms |
+| 真实 GitHub 网页（浏览器截图） | `auto:atlas` | `1024x640 -> 738x600` | **874 → 591 (-32.4%)** | 0.0% | -30.1% | **1.000** |
+| SaaS 设置页面（1080p） | `auto:atlas` | `1920x1080 -> 804x562` | **1844 → 603 (-67.3%)** | -30.8% | -77.3% | **1.000** |
+| 技术文档 / PPT 页面（1080p） | `auto:trim` | `1920x1080 -> 778x483` | **1844 → 502 (-72.8%)** | -61.5% | -81.2% | 无损裁剪 |
+| GUI 弹窗视觉差分（真实网页） | `diff:delta` | `1024x640 -> 460x208` | **874 → 128 (-85.4%)** | -66.7% | -83.8% | **1.000** |
+| 5 步浏览器操作轨迹（去重+差分） | `3/5 frames` | `5张 1024x640 -> 3张` | **4370 → 847 (-80.6%)** | -66.7% | -79.6% | **1.000** |
 
 ---
 
 ## 快速开始
 
-### 安装
-
 ```bash
 # 核心库 + CLI（仅需 NumPy 与 Pillow）
 pip install -e .
 
-# 启用 MCP Server 支持（适配 Claude Code / Cursor / Codex / Antigravity 等）
+# 启用 MCP Server（Claude Code / Cursor / Antigravity / Codex）
 pip install -e ".[mcp]"
 
-# 可选：启用本地 RapidOCR 文字提取融合
+# 可选全量扩展（本地 RapidOCR + PDF 渲染）
 pip install -e ".[all]"
 ```
 
-### 命令行使用
+### 常用命令
 
 ```bash
-# 1. 自动压缩截图 + Set-of-Mark 标注 + 输出布局清单
-vispack compress screenshot.png -o compact.png -m manifest.json --som --print-layout
+# 压缩截图为 WebP + 生成可交互 HTML 坐标映射报告
+vispack compress screenshot.png -o compact.webp --format webp --som --html report.html
 
-# 2. 对比连续两张截图，只打包变化区域
-vispack diff step_1.png step_2.png -o delta.png
+# 细粒度检测卡片内部的按钮与输入框
+vispack compress screenshot.png --mode som --granularity fine --print-layout
 
-# 3. 批量去重并差分压缩整个截图轨迹目录
-vispack sequence ./agent_trace/ -o ./compressed_trace/
+# 压缩动态 GIF/WebP 录屏或 PDF 文档
+vispack recording screen_trace.gif -o ./compressed_trace/
 
-# 4. 渐进式高清放大：从原图裁剪指定编号 #4 的无损区域
-vispack inspect screenshot.png manifest.json 4 -o zoom_4.png
-
-# 5. 查看单张图片在各主流大模型的视觉 Token 消耗
-vispack estimate screenshot.png
+# 一键输出 MCP 配置片段
+vispack setup --client claude-code
 ```
-
-### 接入 MCP Server
-
-在 Claude Code、Cursor、Antigravity 等客户端的 MCP 配置文件中添加：
-
-```json
-{
-  "mcpServers": {
-    "vispack": {
-      "command": "vispack-mcp"
-    }
-  }
-}
-```
-
-暴露的 5 个标准工具：
-- `compress_visual_context`：压缩图片并返回压缩图、紧凑布局清单、Token 节省统计与 `handle_id`
-- `diff_screenshots`：对比前后两步截图，仅返回变化区域图集
-- `inspect_region`：按 `region_id` 从原图裁剪高清局部（按需放大）
-- `map_coordinates`：将压缩图上的 `(x, y)` 精准还原为原始屏幕像素坐标
-- `estimate_vision_tokens`：提前核算图片在 Claude / OpenAI / Gemini / Qwen-VL 下的视觉 Token
 
 ---
 
-## 本地测试与复现
+## 本地测试
 
 ```bash
 pip install -e ".[dev]"

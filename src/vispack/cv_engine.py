@@ -396,18 +396,96 @@ def _find_active_spans(
     return merged
 
 
+def _detect_scrollbar_crop_x(arr: np.ndarray, grad: np.ndarray) -> int:
+    """Detect a desktop browser vertical scrollbar along the far-right edge (<= 20px).
+
+    Checks the page body (15%-85% height, avoiding top header icons) for a blank
+    margin adjacent to a high-contrast vertical scrollbar track.
+    """
+    h, w, _ = arr.shape
+    if w < 320 or h < 200:
+        return w
+    sb_w = 18
+    y1, y2 = int(h * 0.15), int(h * 0.85)
+    margin_slice = grad[y1:y2, max(0, w - sb_w - 36) : w - sb_w]
+    edge_slice = grad[y1:y2, w - sb_w :]
+    if margin_slice.size == 0 or edge_slice.size == 0:
+        return w
+    margin_density = float((margin_slice > 14.0).mean())
+    edge_density = float((edge_slice > 14.0).mean())
+    if margin_density < 0.015 and edge_density > 0.025:
+        return w - sb_w
+    return w
+
+
+def _compute_realworld_activity_mask(
+    arr: np.ndarray,
+    grad: np.ndarray,
+    grad_threshold: float = 12.0,
+    color_threshold: float = 20.0,
+) -> Tuple[np.ndarray, int]:
+    """Compute a robust foreground activity mask that handles real multi-tone web pages.
+
+    Handles:
+    - Multi-band page backgrounds (e.g., darker body + slightly lighter header/hero)
+    - Full-width 1-3px CSS hairline horizontal dividers
+    - Isolated browser scrollbars on the far-right edge
+    """
+    h, w, _ = arr.shape
+    eff_w = _detect_scrollbar_crop_x(arr, grad)
+
+    arr_f = arr[:, :eff_w, :].astype(np.float32)
+    grad_c = grad[:, :eff_w]
+
+    # Per-row background estimate from left/right border strips (robust to multi-tone bands)
+    strip = max(4, min(16, eff_w // 40))
+    border_px = np.concatenate([arr_f[:, :strip, :], arr_f[:, eff_w - strip :, :]], axis=1)
+    row_bg = np.median(border_px, axis=1, keepdims=True)  # (H, 1, 3)
+    row_dist = np.max(np.abs(arr_f - row_bg), axis=-1)
+
+    mask = (grad_c > grad_threshold) | (row_dist > color_threshold)
+
+    # Suppress 1-3px full-width CSS hairline horizontal rules (active across >75% of width
+    # with almost zero vertical neighbors active on the margins)
+    row_ratio = mask.mean(axis=1)
+    hairline_rows = np.flatnonzero(row_ratio > 0.78)
+    for ry in hairline_rows:
+        # Check if this row is part of a thin 1-3px divider rather than a tall busy banner
+        lo = max(0, int(ry) - 3)
+        hi = min(h, int(ry) + 4)
+        thick_count = int((row_ratio[lo:hi] > 0.78).sum())
+        if thick_count <= 3:
+            mask[int(ry), :] = False
+
+    # Suppress isolated full-height 1-2px vertical hairlines
+    col_ratio = mask.mean(axis=0)
+    hairline_cols = np.flatnonzero(col_ratio > 0.85)
+    for cx in hairline_cols:
+        lo = max(0, int(cx) - 2)
+        hi = min(eff_w, int(cx) + 3)
+        if int((col_ratio[lo:hi] > 0.85).sum()) <= 2:
+            mask[:, int(cx)] = False
+
+    if eff_w < w:
+        full_mask = np.zeros((h, w), dtype=bool)
+        full_mask[:, :eff_w] = mask
+        return full_mask, eff_w
+    return mask, eff_w
+
+
 def trim_and_collapse_whitespace(
     img: Image.Image,
     min_dead_band: int = 44,
     keep_gap: int = 10,
     pad: int = 8,
-    grad_threshold: float = 10.0,
-    color_threshold: float = 16.0,
+    grad_threshold: float = 12.0,
+    color_threshold: float = 20.0,
 ) -> Tuple[Image.Image, CoordinateMapper]:
     """Prune outer empty margins and collapse large uniform internal dead bands.
 
     Preserves reading order and visual alignment while removing wasted pixels
-    that inflate VLM tile counts.
+    that inflate VLM tile counts. Handles multi-tone web backgrounds, CSS
+    hairlines, and browser scrollbars cleanly.
     """
     rgb_img = ensure_rgb(img)
     arr = np.asarray(rgb_img)
@@ -416,17 +494,15 @@ def trim_and_collapse_whitespace(
     gray = to_gray_array(arr)
     grad = gradient_energy(gray)
     bg = estimate_background_rgb(arr)
-    color_dist = np.max(np.abs(arr.astype(np.float32) - bg), axis=-1)
 
-    # A pixel is informative if it has edge energy OR meaningfully differs from background
-    informative = (grad > grad_threshold) | (color_dist > color_threshold)
+    informative, eff_w = _compute_realworld_activity_mask(
+        arr, grad, grad_threshold=grad_threshold, color_threshold=color_threshold
+    )
 
-    # Row/col is active if at least max(2, 0.2% of pixels) are informative,
-    # or has strong local variance along the line.
-    row_min_px = max(2, int(w * 0.002))
-    col_min_px = max(2, int(h * 0.002))
-    row_active = (informative.sum(axis=1) >= row_min_px) | (grad.max(axis=1) > 28.0)
-    col_active = (informative.sum(axis=0) >= col_min_px) | (grad.max(axis=0) > 28.0)
+    row_min_px = max(2, int(eff_w * 0.003))
+    col_min_px = max(2, int(h * 0.004))
+    row_active = informative.sum(axis=1) >= row_min_px
+    col_active = informative.sum(axis=0) >= col_min_px
 
     # First trim outer bounding box, then collapse internal dead bands
     y_spans_raw = _find_active_spans(row_active, min_dead_band=min_dead_band, pad=pad)
@@ -641,14 +717,82 @@ def _split_sparse_chrome_bars(
     return out
 
 
+def _extract_fine_inner_controls(
+    boxes: List[BBox],
+    arr: np.ndarray,
+    grad: np.ndarray,
+    img_w: int,
+    img_h: int,
+) -> List[BBox]:
+    """Second-pass detector that finds clickable controls/inputs inside large UI cards."""
+    out: List[BBox] = []
+    total_area = max(1, img_w * img_h)
+
+    for b in boxes:
+        out.append(b)
+        # Only subdivide substantial panel/card containers
+        if (b.area / total_area) < 0.04 or b.width < 220 or b.height < 140:
+            continue
+
+        sub_arr = arr[b.y1 : b.y2, b.x1 : b.x2]
+        sub_grad = grad[b.y1 : b.y2, b.x1 : b.x2]
+        if sub_arr.size == 0:
+            continue
+
+        card_bg = np.median(sub_arr.reshape(-1, 3), axis=0).astype(np.float32)
+        local_dist = np.max(np.abs(sub_arr.astype(np.float32) - card_bg), axis=-1)
+        inner_mask = (sub_grad > 16.0) | (local_dist > 22.0)
+
+        # Strip card border frame so outer stroke does not merge interior widgets
+        border = min(10, max(4, min(b.width, b.height) // 20))
+        inner_mask[:border, :] = False
+        inner_mask[-border:, :] = False
+        inner_mask[:, :border] = False
+        inner_mask[:, -border:] = False
+
+        stride = 4
+        sh, sw = inner_mask.shape
+        gh = math.ceil(sh / stride)
+        gw = math.ceil(sw / stride)
+        padded = np.pad(
+            inner_mask,
+            ((0, gh * stride - sh), (0, gw * stride - sw)),
+            mode="constant",
+            constant_values=False,
+        )
+        coarse = padded.reshape(gh, stride, gw, stride).any(axis=(1, 3))
+        coarse = _binary_dilate_separable(coarse, rx=1, ry=0)
+        sub_boxes = _connected_components_bboxes(coarse)
+
+        for sb in sub_boxes:
+            child = BBox(
+                b.x1 + sb.x1 * stride,
+                b.y1 + sb.y1 * stride,
+                min(b.x2, b.x1 + sb.x2 * stride),
+                min(b.y2, b.y1 + sb.y2 * stride),
+            )
+            # Keep meaningful interior widgets (buttons, inputs, text headings)
+            if child.area >= 480 and child.width >= 36 and child.height >= 16:
+                if child.area < b.area * 0.75:
+                    out.append(child)
+
+    return out
+
+
 def detect_ui_regions(
     img: Image.Image,
     min_area: int = 600,
     max_regions: int = 28,
     grid_stride: int = 6,
     merge_gap: int = 10,
+    granularity: Literal["coarse", "fine"] = "coarse",
 ) -> List[Region]:
-    """Segment distinct semantic/UI blocks and sort them in natural reading order."""
+    """Segment distinct semantic/UI blocks and sort them in natural reading order.
+
+    - ``coarse``: Outer cards, navbars, panels, toasts (best for 2D ROI atlas packing).
+    - ``fine``: Also extracts inner buttons, inputs, and controls inside large cards
+      (best for Set-of-Mark GUI click grounding).
+    """
     rgb_img = ensure_rgb(img)
     arr = np.asarray(rgb_img)
     h, w, _ = arr.shape
@@ -656,10 +800,9 @@ def detect_ui_regions(
 
     gray = to_gray_array(arr)
     grad = gradient_energy(gray)
-    bg = estimate_background_rgb(arr)
-    color_dist = np.max(np.abs(arr.astype(np.float32) - bg), axis=-1)
-
-    active = (grad > 14.0) | (color_dist > 20.0)
+    active, _ = _compute_realworld_activity_mask(
+        arr, grad, grad_threshold=14.0, color_threshold=22.0
+    )
 
     # Downsample to a coarse grid via block-max pooling for fast connected components
     stride = max(2, min(grid_stride, max(2, min(w, h) // 64)))
@@ -671,7 +814,8 @@ def detect_ui_regions(
     coarse = padded.reshape(gh, stride, gw, stride).any(axis=(1, 3))
 
     # Light morphological closing horizontally to connect characters into lines/widgets
-    coarse = _binary_dilate_separable(coarse, rx=1, ry=1)
+    # without accidentally fusing vertically separated sections.
+    coarse = _binary_dilate_separable(coarse, rx=1, ry=0)
     coarse_boxes = _connected_components_bboxes(coarse)
 
     # Map back to pixel coordinates
@@ -710,6 +854,9 @@ def detect_ui_regions(
 
     # Split wide navbars / tall sidebars along empty internal bar background
     merged = _split_sparse_chrome_bars(merged, arr, grad, w, h)
+
+    if granularity == "fine":
+        merged = _extract_fine_inner_controls(merged, arr, grad, w, h)
 
     # Compute CV stats per region and discard overly huge full-canvas boxes if sub-boxes exist
     if len(merged) > 1:
@@ -816,6 +963,24 @@ def render_som_overlay(
     return out
 
 
+def _salience_tile_scale(region: Region) -> float:
+    """Compute per-tile scale factor for mixed-resolution salience atlas packing.
+
+    Preserves 1.0x sharpness on text, code, buttons, and small widgets while
+    gently downscaling large low-edge-density media/chart panels.
+    """
+    area = region.orig_bbox.area
+    if region.kind_hint in ("button_or_control", "header_or_nav", "text_or_code"):
+        return 1.0
+    if area < 90_000 or region.edge_density >= 0.11:
+        return 1.0
+    if region.edge_density < 0.04 and area > 220_000:
+        return 0.65
+    if region.edge_density < 0.08 and area > 140_000:
+        return 0.78
+    return 0.88
+
+
 def pack_regions_atlas(
     img: Image.Image,
     regions: Sequence[Region],
@@ -823,11 +988,13 @@ def pack_regions_atlas(
     pad: int = 8,
     draw_badges: bool = True,
     bg_color: Tuple[int, int, int] = (20, 22, 28),
+    salience_scaling: bool = False,
 ) -> Tuple[Image.Image, CoordinateMapper, List[Region]]:
     """Pack high-entropy ROI crops into a dense 2D sprite atlas via Shelf Bin Packing.
 
-    Eliminates unused background across sparse screens while maintaining exact
-    per-tile coordinate mapping back to the original screenshot.
+    When ``salience_scaling=True``, uses Mixed-Resolution Salience Packing:
+    high-detail text/controls stay at 1.0x while large low-edge media regions
+    downscale gently before packing — preserving exact coordinate mapping.
     """
     rgb_img = ensure_rgb(img)
     orig_w, orig_h = rgb_img.size
@@ -836,9 +1003,17 @@ def pack_regions_atlas(
         mapper = CoordinateMapper(mode="identity", orig_size=(orig_w, orig_h), comp_size=(orig_w, orig_h))
         return rgb_img.copy(), mapper, []
 
+    # Prepare per-tile target dimensions (mixed-resolution when salience_scaling=True)
+    tile_specs: List[Tuple[Region, int, int]] = []
+    for r in regions:
+        s = _salience_tile_scale(r) if salience_scaling else 1.0
+        tw = max(16, int(round(r.orig_bbox.width * s)))
+        th = max(16, int(round(r.orig_bbox.height * s)))
+        tile_specs.append((r, tw, th))
+
     # Determine an efficient target atlas width close to square aspect ratio
-    total_roi_area = sum((r.orig_bbox.width + pad) * (r.orig_bbox.height + pad) for r in regions)
-    widest_roi = max(r.orig_bbox.width for r in regions) + 2 * pad
+    total_roi_area = sum((tw + pad) * (th + pad) for _, tw, th in tile_specs)
+    widest_roi = max(tw for _, tw, _ in tile_specs) + 2 * pad
     if max_width is None:
         ideal = int(math.sqrt(total_roi_area) * 1.15)
         max_width = max(widest_roi, min(orig_w, max(512, ideal)))
@@ -846,23 +1021,21 @@ def pack_regions_atlas(
         max_width = max(max_width, widest_roi)
 
     # Sort descending by height for tight shelf packing
-    ordered = sorted(regions, key=lambda r: (r.orig_bbox.height, r.orig_bbox.width), reverse=True)
+    ordered = sorted(tile_specs, key=lambda item: (item[2], item[1]), reverse=True)
 
-    placements: List[Tuple[Region, BBox]] = []
+    placements: List[Tuple[Region, BBox, int, int]] = []
     cur_x = pad
     cur_y = pad
     shelf_h = 0
     used_w = pad
 
-    for r in ordered:
-        rw = r.orig_bbox.width
-        rh = r.orig_bbox.height
+    for r, rw, rh in ordered:
         if cur_x + rw + pad > max_width and cur_x > pad:
             cur_y += shelf_h + pad
             cur_x = pad
             shelf_h = 0
         packed = BBox(cur_x, cur_y, cur_x + rw, cur_y + rh)
-        placements.append((r, packed))
+        placements.append((r, packed, rw, rh))
         cur_x += rw + pad
         used_w = max(used_w, cur_x)
         shelf_h = max(shelf_h, rh)
@@ -875,8 +1048,10 @@ def pack_regions_atlas(
     updated_regions: List[Region] = []
     atlas_entries: List[Dict[str, Any]] = []
 
-    for r, pb in placements:
+    for r, pb, rw, rh in placements:
         crop = rgb_img.crop((r.orig_bbox.x1, r.orig_bbox.y1, r.orig_bbox.x2, r.orig_bbox.y2))
+        if crop.size != (rw, rh):
+            crop = crop.resize((rw, rh), Image.Resampling.LANCZOS)
         atlas.paste(crop, (pb.x1, pb.y1))
         color = _KIND_COLORS.get(r.kind_hint, (59, 130, 246))
         draw.rectangle([pb.x1 - 1, pb.y1 - 1, pb.x2, pb.y2], outline=color, width=1)
@@ -953,14 +1128,19 @@ def compute_visual_diff(
     coarse = _binary_dilate_separable(coarse, rx=1, ry=1)
     coarse_boxes = _connected_components_bboxes(coarse)
 
+    min_changed_pixels = max(36, min_area // 8)
     boxes: List[BBox] = []
     for cb in coarse_boxes:
-        bx = BBox(
+        raw_bx = BBox(
             max(0, cb.x1 * stride),
             max(0, cb.y1 * stride),
             min(w, cb.x2 * stride),
             min(h, cb.y2 * stride),
-        ).expand(pad, w, h)
+        )
+        # Filter out tiny cursor blinks / compression jitter using actual changed pixel count
+        if int(diff_mask[raw_bx.y1 : raw_bx.y2, raw_bx.x1 : raw_bx.x2].sum()) < min_changed_pixels:
+            continue
+        bx = raw_bx.expand(pad, w, h)
         if bx.area >= min_area:
             boxes.append(bx)
 
