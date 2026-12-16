@@ -12,6 +12,7 @@
 
 *在纯 CPU **<80 ms** 内将真实网页与 GUI 轨迹的视觉 Token 降低 **32% – 85%+**，同时保持文字锐度与 100% 精准像素坐标映射。*
 
+[![CI](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml/badge.svg)](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Version](https://img.shields.io/badge/version-0.4.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)

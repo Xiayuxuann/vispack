@@ -12,6 +12,7 @@
 
 *Cut vision token costs by **32% – 85%+** in **<80 ms on CPU** while preserving crisp UI text and 100% exact click coordinates.*
 
+[![CI](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml/badge.svg)](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Version](https://img.shields.io/badge/version-0.4.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
