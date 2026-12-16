@@ -119,32 +119,32 @@ def evaluate_visual_quality(
             edge_ratios.append(min(1.0, c_edge / o_edge) if o_edge > 0.5 else 1.0)
 
     if not ssims:
-        # Compare downscaled/trimmed full frames directly on mapped overlap
-        if regions and mapper.mode == "seam_collapse":
-            for r in regions[:12]:
-                ob = r.orig_bbox
-                p1 = mapper.to_compressed(ob.x1, ob.y1)
-                p2 = mapper.to_compressed(max(ob.x1, ob.x2 - 1), max(ob.y1, ob.y2 - 1))
-                if p1 is None or p2 is None:
-                    continue
-                px1, py1 = max(0, min(cw - 1, p1[0])), max(0, min(ch - 1, p1[1]))
-                px2, py2 = max(px1 + 1, min(cw, p2[0] + 1)), max(py1 + 1, min(ch, p2[1] + 1))
-                o_crop = orig_rgb.crop((ob.x1, ob.y1, ob.x2, ob.y2))
-                c_crop = comp_rgb.crop((px1, py1, px2, py2))
-                if o_crop.size[0] < 4 or o_crop.size[1] < 4 or c_crop.size[0] < 4 or c_crop.size[1] < 4:
-                    continue
-                c_res = c_crop.resize(o_crop.size, Image.Resampling.LANCZOS) if c_crop.size != o_crop.size else c_crop
-                og = to_gray_array(np.asarray(o_crop))
-                cg = to_gray_array(np.asarray(c_res))
-                if og.shape[0] > 28 and og.shape[1] > 44:
-                    og_eval, cg_eval = og[22:, :], cg[22:, :]
-                else:
-                    og_eval, cg_eval = og, cg
-                ssims.append(_ssim_pair(og_eval, cg_eval))
-                psnrs.append(_psnr_pair(og_eval, cg_eval))
-                o_edge = float(gradient_energy(og_eval).mean())
-                c_edge = float(gradient_energy(cg_eval).mean())
-                edge_ratios.append(min(1.0, c_edge / o_edge) if o_edge > 0.5 else 1.0)
+        # Compare seam_collapse outputs strictly on aligned uncollapsed 2D spans
+        # so collapsed whitespace seams never falsely penalize lossless crops.
+        if mapper.mode == "seam_collapse" and mapper.x_spans and mapper.y_spans:
+            for xs in mapper.x_spans:
+                for ys in mapper.y_spans:
+                    ow = xs.orig_end - xs.orig_start
+                    oh = ys.orig_end - ys.orig_start
+                    if ow < 12 or oh < 12:
+                        continue
+                    cx1 = max(0, min(cw - 1, int(round(xs.comp_start * mapper.scale_x))))
+                    cy1 = max(0, min(ch - 1, int(round(ys.comp_start * mapper.scale_y))))
+                    cx2 = max(cx1 + 1, min(cw, int(round(xs.comp_end * mapper.scale_x))))
+                    cy2 = max(cy1 + 1, min(ch, int(round(ys.comp_end * mapper.scale_y))))
+
+                    o_crop = orig_rgb.crop((xs.orig_start, ys.orig_start, xs.orig_end, ys.orig_end))
+                    c_crop = comp_rgb.crop((cx1, cy1, cx2, cy2))
+                    if o_crop.size[0] < 8 or o_crop.size[1] < 8 or c_crop.size[0] < 8 or c_crop.size[1] < 8:
+                        continue
+                    c_res = c_crop.resize(o_crop.size, Image.Resampling.LANCZOS) if c_crop.size != o_crop.size else c_crop
+                    og = to_gray_array(np.asarray(o_crop))
+                    cg = to_gray_array(np.asarray(c_res))
+                    ssims.append(_ssim_pair(og, cg))
+                    psnrs.append(_psnr_pair(og, cg))
+                    o_edge = float(gradient_energy(og).mean())
+                    c_edge = float(gradient_energy(cg).mean())
+                    edge_ratios.append(min(1.0, c_edge / o_edge) if o_edge > 0.5 else 1.0)
 
     if not ssims:
         c_res = comp_rgb.resize(orig_rgb.size, Image.Resampling.LANCZOS) if comp_rgb.size != orig_rgb.size else comp_rgb

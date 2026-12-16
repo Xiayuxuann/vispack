@@ -672,8 +672,18 @@ def _split_sparse_chrome_bars(
     """
     out: List[BBox] = []
     for b in boxes:
-        is_wide_bar = b.width > img_w * 0.65 and b.height < img_h * 0.16
-        is_tall_sidebar = b.height > img_h * 0.65 and b.width < img_w * 0.28
+        near_top_or_bottom = b.y1 < img_h * 0.15 or b.y2 > img_h * 0.88
+        is_wide_bar = (
+            near_top_or_bottom
+            and b.width > img_w * 0.65
+            and b.height <= max(96, int(img_h * 0.12))
+        )
+        near_left_or_right = b.x1 < img_w * 0.12 or b.x2 > img_w * 0.88
+        is_tall_sidebar = (
+            near_left_or_right
+            and b.height > img_h * 0.65
+            and b.width <= max(320, int(img_w * 0.25))
+        )
         if not (is_wide_bar or is_tall_sidebar):
             out.append(b)
             continue
@@ -696,11 +706,14 @@ def _split_sparse_chrome_bars(
             col_active = inner_active.sum(axis=0) >= 2
             spans = _find_active_spans(col_active, min_dead_band=min_gap, pad=10)
             if len(spans) > 1 or (len(spans) == 1 and (spans[0][1] - spans[0][0]) < b.width * 0.75):
-                for xs, xe in spans:
-                    nb = BBox(b.x1 + xs, b.y1, b.x1 + xe, b.y2)
-                    if nb.width >= 20 and nb.area >= 300:
-                        out.append(nb)
-                continue
+                kept = [
+                    BBox(b.x1 + xs, b.y1, b.x1 + xe, b.y2)
+                    for xs, xe in spans
+                    if (xe - xs) >= 20 and (xe - xs) * b.height >= 300
+                ]
+                if kept:
+                    out.extend(kept)
+                    continue
 
         if is_tall_sidebar:
             # Mask out full-height vertical border lines spanning >80% of sidebar height
@@ -709,11 +722,14 @@ def _split_sparse_chrome_bars(
             row_active = inner_active.sum(axis=1) >= 2
             spans = _find_active_spans(row_active, min_dead_band=min_gap, pad=10)
             if len(spans) > 1 or (len(spans) == 1 and (spans[0][1] - spans[0][0]) < b.height * 0.75):
-                for ys, ye in spans:
-                    nb = BBox(b.x1, b.y1 + ys, b.x2, b.y1 + ye)
-                    if nb.height >= 20 and nb.area >= 300:
-                        out.append(nb)
-                continue
+                kept = [
+                    BBox(b.x1, b.y1 + ys, b.x2, b.y1 + ye)
+                    for ys, ye in spans
+                    if (ye - ys) >= 20 and b.width * (ye - ys) >= 300
+                ]
+                if kept:
+                    out.extend(kept)
+                    continue
 
         out.append(b)
     return out
@@ -1218,6 +1234,57 @@ def dhash(img: Image.Image, hash_size: int = 8) -> int:
 def hamming_distance(h1: int, h2: int) -> int:
     """Return Hamming distance between two integer perceptual hashes."""
     return (h1 ^ h2).bit_count()
+
+
+def snap_to_provider_tile_boundary(
+    img: Image.Image,
+    mapper: CoordinateMapper,
+    provider: ProviderName = "openai",
+    max_shrink_pct: float = 0.14,
+) -> Tuple[Image.Image, CoordinateMapper]:
+    """Snap dimensions cleanly below a VLM tile boundary when just slightly over.
+
+    For tile-billed VLMs (OpenAI 512px tiles, Gemini 768px/384px tiles), a tiny
+    <=14% aspect-preserving downscale across a tile boundary drops an entire
+    row or column of paid tiles with minimal perceptual impact.
+    """
+    rgb_img = ensure_rgb(img)
+    w, h = rgb_img.size
+    if provider == "openai":
+        tile = 512
+    elif provider == "gemini":
+        tile = 768 if max(w, h) > 440 else 384
+    else:
+        return rgb_img, mapper
+
+    cur_tok = estimate_tokens(w, h, provider=provider).tokens
+    candidates: List[float] = []
+
+    for dim in (w, h):
+        if dim > tile:
+            lower_mult = (dim // tile) * tile
+            if lower_mult >= tile:
+                s = lower_mult / dim
+                if 1.0 - s <= max_shrink_pct:
+                    candidates.append(s)
+
+    best_scale = 1.0
+    best_tok = cur_tok
+    for s in sorted(candidates, reverse=True):
+        nw = max(32, int(math.floor(w * s)))
+        nh = max(32, int(math.floor(h * s)))
+        tok = estimate_tokens(nw, nh, provider=provider).tokens
+        if tok < best_tok:
+            best_tok = tok
+            best_scale = s
+
+    if best_scale >= 0.999:
+        return rgb_img, mapper
+
+    new_w = max(32, int(math.floor(w * best_scale)))
+    new_h = max(32, int(math.floor(h * best_scale)))
+    resized = rgb_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    return resized, mapper.with_scale((new_w, new_h))
 
 
 def adaptive_scale_to_budget(

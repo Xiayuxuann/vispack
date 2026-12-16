@@ -16,7 +16,7 @@ from vispack.quality import QualityReport, evaluate_visual_quality
 from vispack.salience import score_regions_for_query
 from vispack.tokens import compute_savings, estimate_all_providers, estimate_tokens
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",

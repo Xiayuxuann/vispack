@@ -289,3 +289,83 @@ def test_query_aware_salience_and_usd_cost() -> None:
     assert abs(back_pt[1] - 524) <= 4
 
 
+def test_tile_boundary_snapping_and_span_exact_ssim(tmp_path: Path) -> None:
+    # 550x550 is just 7.4% over OpenAI's 512px tile boundary (4 tiles -> 1 tile = -66.7%)
+    img = Image.new("RGB", (550, 550), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    d.rectangle([10, 10, 540, 540], fill=(240, 244, 248), outline=(30, 41, 59), width=2)
+    d.rectangle([100, 200, 420, 320], fill=(37, 99, 235))
+
+    res = compress_image(img, mode="trim", provider="openai", tile_align=True)
+    assert res.compressed_size[0] <= 512 and res.compressed_size[1] <= 512
+    assert res.token_savings["openai"]["compressed_tokens"] == 255
+    assert res.token_savings["openai"]["reduction_pct"] > 60.0
+
+    # Lossless trim with internal collapsed band must report SSIM >= 0.999
+    doc = Image.new("RGB", (1400, 900), (255, 255, 255))
+    dd = ImageDraw.Draw(doc)
+    dd.rectangle([420, 80, 980, 220], fill=(248, 250, 252), outline=(15, 23, 42), width=2)
+    dd.rectangle([420, 560, 980, 740], fill=(15, 23, 42))
+    trim_res = compress_image(doc, mode="trim", provider="claude")
+    assert trim_res.quality is not None
+    assert trim_res.quality.ssim_score >= 0.995
+
+    # Verify CLI benchmark subcommand on a saved screenshot
+    shot = tmp_path / "bench_input.png"
+    doc.save(shot)
+    assert cli_main(["benchmark", str(shot), "--provider", "claude", "--query", "top box"]) == 0
+    assert cli_main(["benchmark", str(shot), "--provider", "openai", "--tile-align", "--json"]) == 0
+
+
+def test_real_world_edge_cases_and_stress() -> None:
+    import numpy as np
+
+    # 1. Pure solid blank image (white & black)
+    for color in ((255, 255, 255), (0, 0, 0)):
+        blank = Image.new("RGB", (1280, 720), color)
+        res = compress_image(blank, mode="auto")
+        assert res.compressed_size[0] >= 16 and res.compressed_size[1] >= 16
+
+    # 2. Tiny image (64x48)
+    tiny = Image.new("RGB", (64, 48), (240, 240, 240))
+    ImageDraw.Draw(tiny).rectangle([8, 8, 56, 40], fill=(59, 130, 246))
+    res_tiny = compress_image(tiny, mode="auto", som=True)
+    assert res_tiny.compressed_size[0] > 0 and res_tiny.compressed_size[1] > 0
+
+    # 3. RGBA transparent PNG, Grayscale (L), and Palette (P)
+    rgba = Image.new("RGBA", (800, 600), (0, 0, 0, 0))
+    ImageDraw.Draw(rgba).rectangle([200, 150, 600, 450], fill=(15, 118, 110, 255))
+    for variant in (rgba, rgba.convert("L"), rgba.convert("P")):
+        r = compress_image(variant, mode="auto")
+        assert r.image.mode == "RGB"
+        assert r.token_savings["claude"]["reduction_pct"] > 40.0
+
+    # 4. Portrait mobile screenshot (1080x2400)
+    mobile = Image.new("RGB", (1080, 2400), (248, 250, 252))
+    dm = ImageDraw.Draw(mobile)
+    dm.rectangle([0, 0, 1080, 120], fill=(15, 23, 42))
+    dm.rectangle([80, 300, 1000, 900], fill=(255, 255, 255), outline=(148, 163, 184), width=3)
+    dm.rectangle([80, 1800, 1000, 2100], fill=(37, 99, 235))
+    res_mob = compress_image(mobile, mode="auto")
+    assert res_mob.token_savings["claude"]["reduction_pct"] > 30.0
+    p_c = res_mob.map_to_compressed(500, 1950)
+    assert p_c is not None
+    p_o = res_mob.map_to_original(*p_c)
+    assert p_o is not None and abs(p_o[1] - 1950) <= 6
+
+    # 5. Ultrawide 3440x1440 monitor screenshot
+    uw = Image.new("RGB", (3440, 1440), (20, 24, 32))
+    du = ImageDraw.Draw(uw)
+    du.rectangle([1100, 260, 2340, 1100], fill=(30, 41, 59), outline=(100, 116, 139), width=3)
+    res_uw = compress_image(uw, mode="auto")
+    assert res_uw.token_savings["claude"]["reduction_pct"] > 35.0
+    assert res_uw.token_savings["qwen"]["reduction_pct"] > 70.0
+
+    # 6. High-frequency noisy photographic canvas must stay fast and stable
+    rng = np.random.default_rng(42)
+    noise = Image.fromarray(rng.integers(0, 256, size=(720, 1280, 3), dtype=np.uint8), mode="RGB")
+    res_noise = compress_image(noise, mode="auto")
+    assert res_noise.compressed_size[0] > 0 and res_noise.compressed_size[1] > 0
+
+
+

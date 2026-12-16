@@ -13,7 +13,7 @@
 *Cut vision token costs by **32% – 85%+** in **<80 ms on CPU** while preserving crisp UI text and 100% exact click coordinates.*
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.3.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
+[![Version](https://img.shields.io/badge/version-0.4.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-6366f1.svg)](https://modelcontextprotocol.io/)
 
@@ -33,10 +33,11 @@ Multimodal, browser, and GUI agents waste huge amounts of vision tokens on **out
   <img src="docs/assets/demo_comparison.png" alt="Real GitHub screenshot compressed with vispack" width="100%" />
 </p>
 
-### Key Capabilities (`v0.3.0`)
+### Key Capabilities (`v0.4.0`)
 
-- **Real-World Webpage CV Engine (<80 ms CPU)** — Per-row background modeling, 1–3px CSS hairline suppression, and browser scrollbar exclusion handle real multi-tone web pages cleanly.
+- **Real-World Webpage CV Engine (<80 ms CPU)** — Per-row background modeling, 1–3px CSS hairline suppression, and browser scrollbar exclusion handle real multi-tone web pages cleanly (tested across 4K ultrawide, 1080p desktop, and portrait mobile screens).
 - **NLP + CV Query-Aware Salience Compression (`--query`)** — Pass the agent's task intent (e.g. `--query "click top navigation search bar"`) to keep relevant controls/text at 1.0× sharpness while gently downscaling large off-task panels — cutting **68.4%** tokens on a real GitHub page at `SSIM 0.989`.
+- **VLM Tile-Boundary Snapping (`--tile-align`)** — Automatically snaps output dimensions just below OpenAI (512px) and Gemini (768px/384px) paid tile boundaries when within 14%, dropping entire tile rows/columns with minimal perceptual impact.
 - **2D ROI Atlas & Mixed-Resolution Packing (`atlas`, `--salience`)** — Splits wide sparse navbars/sidebars along empty chrome and tightly bin-packs high-entropy ROIs into a compact atlas.
 - **Coarse & Fine-Grained Set-of-Mark Grounding (`--som --granularity fine`)** — Detects both top-level cards (`coarse`) and inner clickable buttons/inputs (`fine`), emitting numbered tags (`#1`, `#2`, …) plus a compact NLP layout summary.
 - **Multi-Step Visual Diff & Animated Recording Compression (`diff`, `sequence`, `recording`)** — Filters blinking cursor jitter, deduplicates frames via dHash, and packs only changed regions from screenshot traces, animated GIF/WebP screen recordings, or optional PDFs.
@@ -58,7 +59,7 @@ All numbers below are reproducible locally on CPU via `python benchmarks/run_ben
 | Real GitHub Webpage (auto) | `auto:atlas` | `1024x640 -> 738x600` | **874 → 591 (-32.4%)** | 0.0% | -30.1% | **1.000** | 78 ms |
 | Real GitHub Webpage (query-aware) | `auto:query_atlas` | `1024x640 -> 444x466` | **874 → 276 (-68.4%)** | **-66.7%** | **-67.9%** | **0.989** | 78 ms |
 | SaaS Settings UI (1080p) | `auto:atlas` | `1920x1080 -> 804x562` | **1844 → 603 (-67.3%)** | -30.8% | -77.3% | **1.000** | 172 ms |
-| Technical Doc / Slide (1080p) | `auto:trim` | `1920x1080 -> 778x483` | **1844 → 502 (-72.8%)** | -61.5% | -81.2% | lossless | 169 ms |
+| Technical Doc / Slide (1080p) | `auto:trim` | `1920x1080 -> 778x483` | **1844 → 502 (-72.8%)** | -61.5% | -81.2% | **1.000** | 169 ms |
 | GUI Step Visual Diff (Modal) | `diff:delta` | `1024x640 -> 460x208` | **874 → 128 (-85.4%)** | -66.7% | -83.8% | **1.000** | **29 ms** |
 | 5-Step Browser Trace (Dedup+Diff) | `3/5 frames` | `5x 1024x640 -> 3 compact` | **4370 → 847 (-80.6%)** | -66.7% | -79.6% | **1.000** | 147 ms |
 
@@ -94,7 +95,10 @@ vispack diff step_1.png step_2.png -o delta.png
 # 4. Deduplicate & delta-compress an animated GIF/WebP recording or PDF
 vispack recording screen_trace.gif -o ./compressed_trace/
 
-# 5. Print ready-to-paste MCP config for Claude Code / Cursor / Antigravity
+# 5. Benchmark all modes side-by-side on your own screenshot
+vispack benchmark screenshot.png --query "click Save button" --tile-align
+
+# 6. Print ready-to-paste MCP config for Claude Code / Cursor / Antigravity
 vispack setup --client claude-code
 ```
 

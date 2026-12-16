@@ -22,6 +22,7 @@ from vispack.cv_engine import (
     hamming_distance,
     pack_regions_atlas,
     render_som_overlay,
+    snap_to_provider_tile_boundary,
     to_gray_array,
     trim_and_collapse_whitespace,
 )
@@ -150,6 +151,7 @@ def compress_image(
     granularity: GranularityMode = "coarse",
     salience_scaling: bool = False,
     query: Optional[str] = None,
+    tile_align: bool = False,
     compute_quality: bool = True,
     compute_bytes: bool = False,
     output_format: OutputFormat = "png",
@@ -296,6 +298,16 @@ def compress_image(
             chosen_mode = f"{chosen_mode}+adaptive"
     else:
         raise ValueError(f"Unsupported compression mode: {mode!r}")
+
+    if tile_align or (mode == "auto" and provider in ("openai", "gemini")):
+        snapped_img, snapped_mapper = snap_to_provider_tile_boundary(
+            comp_img, mapper, provider=provider
+        )
+        if snapped_img.size != comp_img.size:
+            comp_img, mapper = snapped_img, snapped_mapper
+            if eval_img is not None and eval_img.size != comp_img.size:
+                eval_img = eval_img.resize(comp_img.size, Image.Resampling.LANCZOS)
+            chosen_mode = f"{chosen_mode}+tile_snap"
 
     savings = compute_savings(orig_size, comp_img.size)
     compact_layout = format_compact_layout(regions, orig_size, comp_img.size, chosen_mode)

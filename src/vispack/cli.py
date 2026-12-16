@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -35,6 +36,7 @@ def _cmd_compress(args: argparse.Namespace) -> int:
         granularity=args.granularity,
         salience_scaling=args.salience,
         query=args.query,
+        tile_align=args.tile_align,
         compute_bytes=True,
         output_format=args.format,
     )
@@ -241,6 +243,64 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_benchmark(args: argparse.Namespace) -> int:
+    """Compare all compression modes side-by-side on a user's own image."""
+    img = load_image(args.input)
+    modes = [
+        ("trim", "trim", False, None),
+        ("som", "som", False, None),
+        ("atlas", "atlas", False, None),
+        ("atlas+salience", "atlas", True, None),
+        ("auto", "auto", False, None),
+    ]
+    if args.query:
+        modes.append(("query_atlas", "auto", True, args.query))
+
+    rows = []
+    for label, mode_name, sal, q in modes:
+        t0 = time.perf_counter()
+        res = compress_image(
+            img,
+            mode=mode_name,  # type: ignore[arg-type]
+            provider=args.provider,
+            salience_scaling=sal,
+            query=q,
+            tile_align=args.tile_align,
+        )
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        ps = res.token_savings[args.provider]
+        rows.append(
+            {
+                "preset": label,
+                "mode": res.mode,
+                "size": f"{res.compressed_size[0]}x{res.compressed_size[1]}",
+                "original_tokens": ps["original_tokens"],
+                "compressed_tokens": ps["compressed_tokens"],
+                "reduction_pct": ps["reduction_pct"],
+                "saved_usd_per_1k": ps["saved_usd_per_1k_steps"],
+                "ssim": round(res.quality.ssim_score, 3) if res.quality else 1.0,
+                "ms": ms,
+            }
+        )
+
+    if args.json:
+        print(json.dumps({"input": args.input, "orig_size": list(img.size), "provider": args.provider, "results": rows}, indent=2))
+    else:
+        print(f"Benchmarking {args.input} ({img.size[0]}x{img.size[1]}) for provider={args.provider}:\n")
+        print(f"{'Preset':<16} {'Resolution':<13} {'Tokens':<18} {'Savings':<9} {'USD/1k':<8} {'SSIM':<7} {'Time'}")
+        print("-" * 84)
+        for r in rows:
+            tok_str = f"{r['original_tokens']} -> {r['compressed_tokens']}"
+            sav_str = f"-{r['reduction_pct']:.1f}%"
+            usd_str = f"${r['saved_usd_per_1k']:.2f}"
+            print(
+                f"{r['preset']:<16} {r['size']:<13} {tok_str:<18} "
+                f"{sav_str:<9} {usd_str:<8} "
+                f"{r['ssim']:<7.3f} {r['ms']} ms"
+            )
+    return 0
+
+
 def _cmd_setup(args: argparse.Namespace) -> int:
     snippet = {
         "mcpServers": {
@@ -297,6 +357,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--query",
         default=None,
         help="Optional NLP task intent (e.g. 'click Save button') for query-aware ROI prioritization",
+    )
+    p_comp.add_argument(
+        "--tile-align",
+        action="store_true",
+        help="Snap output dimensions below OpenAI/Gemini tile boundaries when within 14%%",
     )
     p_comp.add_argument(
         "--format",
@@ -370,6 +435,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("-o", "--output", help="Output crop path")
     p_ins.add_argument("--pad", type=int, default=8, help="Padding pixels around crop")
     p_ins.set_defaults(func=_cmd_inspect)
+
+    # benchmark
+    p_bench = sub.add_parser("benchmark", help="Compare all vispack modes side-by-side on your own screenshot")
+    p_bench.add_argument("input", help="Path to screenshot or image")
+    p_bench.add_argument("--provider", choices=["claude", "openai", "gemini", "qwen"], default="claude")
+    p_bench.add_argument("--query", default=None, help="Optional NLP task intent to also benchmark query_atlas")
+    p_bench.add_argument("--tile-align", action="store_true", help="Enable VLM tile-boundary snapping")
+    p_bench.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_bench.set_defaults(func=_cmd_benchmark)
 
     # setup
     p_setup = sub.add_parser("setup", help="Print ready-to-paste MCP configuration for your coding agent")
