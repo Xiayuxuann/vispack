@@ -1,0 +1,62 @@
+[
+  {
+    "scenario": "SaaS Web UI (1080p, auto)",
+    "mode": "auto:atlas",
+    "orig_size": "1920x1080",
+    "comp_size": "844x742",
+    "claude_orig": 1844,
+    "claude_comp": 835,
+    "claude_pct": 54.72,
+    "openai_pct": 30.77,
+    "qwen_pct": 68.85,
+    "latency_ms": 206.6
+  },
+  {
+    "scenario": "Analytics Dashboard (1080p)",
+    "mode": "auto:atlas+adaptive",
+    "orig_size": "1920x1080",
+    "comp_size": "1033x869",
+    "claude_orig": 1844,
+    "claude_comp": 1197,
+    "claude_pct": 35.09,
+    "openai_pct": 30.77,
+    "qwen_pct": 55.96,
+    "latency_ms": 247.9
+  },
+  {
+    "scenario": "Technical Doc / Slide (1080p)",
+    "mode": "auto:trim",
+    "orig_size": "1920x1080",
+    "comp_size": "698x457",
+    "claude_orig": 1844,
+    "claude_comp": 426,
+    "claude_pct": 76.9,
+    "openai_pct": 61.54,
+    "qwen_pct": 84.14,
+    "latency_ms": 185.5
+  },
+  {
+    "scenario": "GUI Step Visual Diff (Modal)",
+    "mode": "diff:delta",
+    "orig_size": "1920x1080",
+    "comp_size": "538x238",
+    "claude_orig": 1844,
+    "claude_comp": 171,
+    "claude_pct": 90.73,
+    "openai_pct": 61.54,
+    "qwen_pct": 93.24,
+    "latency_ms": 80.6
+  },
+  {
+    "scenario": "5-Step Agent Trace (Dedup+Diff)",
+    "mode": "3/5 frames",
+    "orig_size": "5x 1920x1080",
+    "comp_size": "3 compact",
+    "claude_orig": 9220,
+    "claude_comp": 1177,
+    "claude_pct": 87.23,
+    "openai_pct": 70.77,
+    "qwen_pct": 91.07,
+    "latency_ms": 618.5
+  }
+]
