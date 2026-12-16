@@ -2,6 +2,13 @@
 
 All notable changes to **vispack** are documented in this file.
 
+## [0.5.0] - 2026-12-16
+### Added
+- **Interactive Animated Showcase GIF (`docs/assets/demo_interactive.gif`)**: Live synchronized coordinate-mapping demonstration on Wikipedia *Computer vision*.
+- **External DOM / Detector Hybrid Fusion (`external_regions`, `fuse_external_regions`)**: Pass Playwright DOM boxes, Accessibility Tree nodes, YOLO, or OmniParser detections directly into `compress_image()` with automatic IoU deduplication against CV regions.
+- **MP4 / MOV Video Recording Compression (`compress_video`, `vispack recording demo.mp4`)**: Optional OpenCV/imageio video sampling + dHash dedup + visual diff compression (`pip install 'vispack[video]'`).
+- **Gradio Interactive Playground (`examples/gradio_app.py`)**: Drop-in web UI ready for local launch or HuggingFace Spaces deployment (`pip install 'vispack[demo]'`).
+
 ## [0.4.0] - 2026-12-16
 ### Added
 - **VLM Tile-Boundary Snapping (`tile_align`)**: Automatically snaps output dimensions just below OpenAI (512px) and Gemini (768px/384px) paid tile boundaries when within 14%, dropping entire tile rows/columns with minimal perceptual impact.

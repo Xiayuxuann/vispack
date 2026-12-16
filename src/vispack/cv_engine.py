@@ -914,6 +914,94 @@ def detect_ui_regions(
     return regions
 
 
+def fuse_external_regions(
+    img: Image.Image,
+    external_regions: Sequence[Any],
+    cv_regions: Optional[Sequence[Region]] = None,
+    iou_dedup: float = 0.55,
+    max_regions: int = 36,
+) -> List[Region]:
+    """Fuse external UI detections (Playwright DOM, Accessibility Tree, YOLO, OmniParser)
+    with optional CV-detected regions into a clean reading-order Region list.
+
+    Each item in ``external_regions`` may be either a ``Region`` instance or a dict:
+      ``{"bbox": [x1, y1, x2, y2], "kind": "button_or_control", "text": "Submit"}``
+    """
+    rgb_img = ensure_rgb(img)
+    arr = np.asarray(rgb_img)
+    h, w, _ = arr.shape
+    total_area = max(1, w * h)
+    grad = gradient_energy(to_gray_array(arr))
+
+    parsed: List[Region] = []
+    for item in external_regions:
+        if isinstance(item, Region):
+            b = BBox(
+                max(0, min(w - 1, item.orig_bbox.x1)),
+                max(0, min(h - 1, item.orig_bbox.y1)),
+                max(1, min(w, item.orig_bbox.x2)),
+                max(1, min(h, item.orig_bbox.y2)),
+            )
+            if b.width < 4 or b.height < 4:
+                continue
+            sub_g = grad[b.y1 : b.y2, b.x1 : b.x2]
+            ed = item.edge_density or (float((sub_g > 14.0).mean()) if sub_g.size else 0.0)
+            parsed.append(
+                Region(
+                    id=0,
+                    orig_bbox=b,
+                    kind_hint=item.kind_hint,
+                    edge_density=ed,
+                    area_ratio=b.area / total_area,
+                    text=item.text,
+                )
+            )
+        elif isinstance(item, dict) and ("bbox" in item or "orig_bbox" in item):
+            raw_b = item.get("bbox", item.get("orig_bbox"))
+            b = BBox(
+                max(0, min(w - 1, int(raw_b[0]))),
+                max(0, min(h - 1, int(raw_b[1]))),
+                max(1, min(w, int(raw_b[2]))),
+                max(1, min(h, int(raw_b[3]))),
+            )
+            if b.width < 4 or b.height < 4:
+                continue
+            sub_g = grad[b.y1 : b.y2, b.x1 : b.x2]
+            ed = float((sub_g > 14.0).mean()) if sub_g.size else 0.0
+            parsed.append(
+                Region(
+                    id=0,
+                    orig_bbox=b,
+                    kind_hint=str(item.get("kind", item.get("kind_hint", "button_or_control"))),
+                    edge_density=ed,
+                    area_ratio=b.area / total_area,
+                    text=str(item.get("text", "")),
+                )
+            )
+
+    # Append non-overlapping CV regions so visual-only elements (canvas/charts/images) aren't missed
+    if cv_regions:
+        for cv_r in cv_regions:
+            if any(cv_r.orig_bbox.iou(ext.orig_bbox) >= iou_dedup for ext in parsed):
+                continue
+            parsed.append(
+                Region(
+                    id=0,
+                    orig_bbox=cv_r.orig_bbox,
+                    kind_hint=cv_r.kind_hint,
+                    edge_density=cv_r.edge_density,
+                    area_ratio=cv_r.area_ratio,
+                    text=cv_r.text,
+                )
+            )
+
+    parsed.sort(key=lambda r: (r.orig_bbox.y1 // 32, r.orig_bbox.x1))
+    parsed = parsed[:max_regions]
+    for idx, r in enumerate(parsed, start=1):
+        r.id = idx
+    return parsed
+
+
 def _draw_badge(
     draw: ImageDraw.ImageDraw,
     x: int,

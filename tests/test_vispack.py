@@ -368,4 +368,35 @@ def test_real_world_edge_cases_and_stress() -> None:
     assert res_noise.compressed_size[0] > 0 and res_noise.compressed_size[1] > 0
 
 
+def test_external_dom_detector_fusion_and_video_guard(tmp_path: Path) -> None:
+    import pytest
+
+    from vispack import compress_video
+
+    img = _make_sparse_ui_screenshot()
+    dom_boxes = [
+        {"bbox": [692, 500, 880, 548], "kind": "button_or_control", "text": "Save Changes"},
+        {"bbox": [28, 16, 180, 40], "kind": "header_or_nav", "text": "Logo"},
+    ]
+    res = compress_image(
+        img,
+        mode="atlas",
+        external_regions=dom_boxes,
+        fuse_with_cv=True,
+        query="Save Changes",
+    )
+    assert any(r.text == "Save Changes" for r in res.regions)
+    # Exact coordinate round-trip on an externally provided DOM button
+    pt_c = res.map_to_compressed(780, 524)
+    assert pt_c is not None
+    pt_o = res.map_to_original(*pt_c)
+    assert pt_o is not None
+    assert abs(pt_o[0] - 780) <= 3 and abs(pt_o[1] - 524) <= 3
+
+    # Missing video file raises clean FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        compress_video(tmp_path / "missing.mp4")
+
+
+
 

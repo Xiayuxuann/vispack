@@ -79,6 +79,67 @@ def extract_pdf_pages(
         ) from exc
 
 
+def extract_video_frames(
+    source: Union[str, Path],
+    max_frames: int = 60,
+    sample_fps: float = 1.0,
+) -> List[Image.Image]:
+    """Extract RGB frames from a video recording (.mp4, .mov, .mkv, .avi).
+
+    Uses optional ``opencv-python-headless`` (cv2) or ``imageio`` when installed.
+    """
+    path = Path(source)
+    if not path.exists():
+        raise FileNotFoundError(f"Video file not found: {path}")
+
+    # 1. Try OpenCV (fast native seeking)
+    try:
+        import cv2  # type: ignore
+
+        cap = cv2.VideoCapture(str(path))
+        if not cap.isOpened():
+            raise RuntimeError(f"Failed to open video: {path}")
+        native_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        step = max(1, int(round(native_fps / max(0.1, sample_fps))))
+        frames: List[Image.Image] = []
+        frame_idx = 0
+        try:
+            while len(frames) < max_frames:
+                ok, bgr = cap.read()
+                if not ok:
+                    break
+                if frame_idx % step == 0:
+                    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                    frames.append(Image.fromarray(rgb, mode="RGB"))
+                frame_idx += 1
+        finally:
+            cap.release()
+        return frames
+    except ImportError:
+        pass
+
+    # 2. Try imageio v3 / v2
+    try:
+        import imageio.v3 as iio  # type: ignore
+
+        meta = iio.immeta(str(path), plugin="pyav") if hasattr(iio, "immeta") else {}
+        native_fps = float(meta.get("fps", 30.0)) if isinstance(meta, dict) else 30.0
+        step = max(1, int(round(native_fps / max(0.1, sample_fps))))
+        frames = []
+        for idx, arr in enumerate(iio.imiter(str(path))):
+            if idx % step != 0:
+                continue
+            frames.append(ensure_rgb(Image.fromarray(arr)))
+            if len(frames) >= max_frames:
+                break
+        return frames
+    except ImportError as exc:
+        raise RuntimeError(
+            "Video extraction requires 'opencv-python-headless' or 'imageio[ffmpeg]'. "
+            "Install with: pip install 'vispack[video]'"
+        ) from exc
+
+
 def encode_image_bytes(
     img: Image.Image,
     fmt: OutputFormat = "png",

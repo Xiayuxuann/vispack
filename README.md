@@ -14,7 +14,7 @@
 
 [![CI](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml/badge.svg)](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.4.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
+[![Version](https://img.shields.io/badge/version-0.5.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-6366f1.svg)](https://modelcontextprotocol.io/)
 
@@ -55,9 +55,16 @@ During multi-step GUI workflows, `vispack diff` ignores blinking cursor jitter a
   <img src="docs/assets/demo_diff_trace.png" alt="Multi-step GUI visual diff showcase" width="100%" />
 </p>
 
+### 4. Live Coordinate Mapping Demo (Animated GIF)
+Every click or hover coordinate on a 2D-packed ROI atlas maps cleanly back to exact original screen pixels with zero drift — watch the synchronized crosshair track real regions across Wikipedia *Computer vision* (`-49.0%` Claude tokens):
+
+<p align="center">
+  <img src="docs/assets/demo_interactive.gif" alt="vispack live interactive coordinate mapping GIF" width="96%" />
+</p>
+
 ---
 
-## Compression Modes & Capabilities (`v0.4.0`)
+## Compression Modes & Capabilities (`v0.5.0`)
 
 | Mode / Command | Best For | How It Works |
 | :--- | :--- | :--- |
@@ -67,8 +74,9 @@ During multi-step GUI workflows, `vispack diff` ignores blinking cursor jitter a
 | `som` | GUI clicking & visual grounding | Draws color-coded Set-of-Mark ID badges (`#1..#N`) with `coarse` (cards) or `fine` (buttons/inputs) granularity. |
 | `--query "..."` | Task-focused NLP+CV compression | Scores regions by NLP intent + OCR overlap + spatial cues; keeps target controls at 1.0× while downscaling off-task panels. |
 | `--tile-align` | OpenAI / Gemini cost optimization | Snaps dimensions just below 512px (OpenAI) or 768px/384px (Gemini) tile boundaries when within 14%. |
-| `diff` / `sequence` / `recording` | Multi-step agents, GIFs, PDFs | dHash frame deduplication + pixel-delta ROI extraction (filters blinking-cursor noise). |
-| `--html report.html` | Debugging & visual verification | Exports a standalone light-theme interactive HTML coordinate-mapping verifier (hover to check live pixel mapping). |
+| `diff` / `sequence` / `recording` | Multi-step agents, GIFs, MP4/MOV videos, PDFs | dHash frame deduplication + pixel-delta ROI extraction (filters blinking-cursor noise). |
+| `external_regions` | Playwright DOM / YOLO / OmniParser hybrid | Fuses external UI boxes with CV regions for 2D atlas packing, query salience, and coordinate mapping. |
+| `--html report.html` / `gradio_app.py` | Visual inspection & HuggingFace Spaces | Standalone interactive HTML coordinate verifier + drop-in Gradio web playground (`examples/gradio_app.py`). |
 
 ---
 

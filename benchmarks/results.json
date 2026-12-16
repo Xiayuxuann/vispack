@@ -10,7 +10,7 @@
     "openai_pct": 66.67,
     "qwen_pct": 63.89,
     "ssim": 0.961,
-    "latency_ms": 195.4
+    "latency_ms": 87.5
   },
   {
     "scenario": "Wikipedia CV Page (query-aware)",
@@ -23,7 +23,7 @@
     "openai_pct": 44.44,
     "qwen_pct": 47.01,
     "ssim": 0.917,
-    "latency_ms": 200.8
+    "latency_ms": 82.0
   },
   {
     "scenario": "Technical Doc / Slide (1080p)",
@@ -36,7 +36,7 @@
     "openai_pct": 61.54,
     "qwen_pct": 81.21,
     "ssim": 1.0,
-    "latency_ms": 455.1
+    "latency_ms": 169.7
   },
   {
     "scenario": "Browser Step Visual Diff (Popup)",
@@ -49,7 +49,7 @@
     "openai_pct": 66.67,
     "qwen_pct": 84.76,
     "ssim": 1.0,
-    "latency_ms": 91.8
+    "latency_ms": 28.2
   },
   {
     "scenario": "5-Step Browser Trace (Dedup+Diff)",
@@ -62,6 +62,6 @@
     "openai_pct": 66.67,
     "qwen_pct": 80.49,
     "ssim": 1.0,
-    "latency_ms": 456.7
+    "latency_ms": 233.1
   }
 ]

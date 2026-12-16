@@ -275,6 +275,142 @@ def _make_figure3_diff(
     return canvas
 
 
+def _make_interactive_coord_gif(
+    orig: Image.Image,
+    atlas_res,
+    out_path: Path,
+) -> None:
+    """Render a crisp, lightweight editorial GIF demonstrating live coordinate mapping.
+
+    Animates a cursor visiting real UI regions on the compressed atlas while a
+    synchronized crosshair and bounding-box highlight track the exact mapped
+    pixel coordinates on the original Wikipedia webpage.
+    """
+    w, h = 1040, 440
+    base = Image.new("RGB", (w, h), (255, 255, 255))
+    bd = ImageDraw.Draw(base)
+    f_h = _get_font(14, bold=True)
+    f_m = _get_mono_font(12)
+
+    bd.rectangle([0, 0, w - 1, h - 1], outline=(226, 232, 240), width=1)
+    bd.text((20, 14), "Compressed Query-Aware Atlas (Click / Hover Input)", fill=(15, 118, 110), font=f_h)
+    bd.text((540, 14), "Original Wikipedia Page (Exact Mapped Target)", fill=(15, 23, 42), font=f_h)
+
+    left_rect = _fit_paste_with_frame(base, bd, atlas_res.image, (20, 42, 500, 384), pad=8)
+    right_rect = _fit_paste_with_frame(base, bd, orig, (540, 42, 1020, 384), pad=8)
+    _draw_arrow(bd, 508, 532, 212)
+
+    # Pick up to 5 distinct packed regions to visit smoothly
+    waypoints = []
+    for reg in atlas_res.regions:
+        if reg.packed_bbox is None:
+            continue
+        cx, cy = reg.packed_bbox.center
+        cx_s = cx * atlas_res.mapper.scale_x
+        cy_s = cy * atlas_res.mapper.scale_y
+        orig_pt = atlas_res.map_to_original(cx_s, cy_s)
+        if orig_pt is not None:
+            waypoints.append((reg, (cx_s, cy_s), orig_pt))
+    waypoints = waypoints[:5]
+    if not waypoints:
+        return
+
+    l_w = max(1, left_rect[2] - left_rect[0])
+    l_h = max(1, left_rect[3] - left_rect[1])
+    r_w = max(1, right_rect[2] - right_rect[0])
+    r_h = max(1, right_rect[3] - right_rect[1])
+
+    frames: List[Image.Image] = []
+    durations: List[int] = []
+
+    def _draw_crosshair(draw: ImageDraw.ImageDraw, x: int, y: int, color: Tuple[int, int, int]) -> None:
+        r = 9
+        draw.ellipse([x - r - 2, y - r - 2, x + r + 2, y + r + 2], outline=(255, 255, 255), width=3)
+        draw.ellipse([x - r, y - r, x + r, y + r], outline=color, width=2)
+        draw.line([(x - r - 5, y), (x - r + 2, y)], fill=color, width=2)
+        draw.line([(x + r - 2, y), (x + r + 5, y)], fill=color, width=2)
+        draw.line([(x, y - r - 5), (x, y - r + 2)], fill=color, width=2)
+        draw.line([(x, y + r - 2), (x, y + r + 5)], fill=color, width=2)
+
+    n = len(waypoints)
+    for idx in range(n):
+        reg, (c1x, c1y), (o1x, o1y) = waypoints[idx]
+        _, (c2x, c2y), _ = waypoints[(idx + 1) % n]
+
+        # Hold frame on target region with highlighted orig_bbox
+        fr = base.copy()
+        d = ImageDraw.Draw(fr)
+        lx = left_rect[0] + int((c1x / atlas_res.compressed_size[0]) * l_w)
+        ly = left_rect[1] + int((c1y / atlas_res.compressed_size[1]) * l_h)
+        rx = right_rect[0] + int((o1x / orig.size[0]) * r_w)
+        ry = right_rect[1] + int((o1y / orig.size[1]) * r_h)
+
+        # Highlight matched region box on both sides
+        ob = reg.orig_bbox
+        ox1 = right_rect[0] + int((ob.x1 / orig.size[0]) * r_w)
+        oy1 = right_rect[1] + int((ob.y1 / orig.size[1]) * r_h)
+        ox2 = right_rect[0] + int((ob.x2 / orig.size[0]) * r_w)
+        oy2 = right_rect[1] + int((ob.y2 / orig.size[1]) * r_h)
+        d.rectangle([ox1, oy1, ox2, oy2], outline=(220, 38, 38), width=2)
+
+        _draw_crosshair(d, lx, ly, (15, 118, 110))
+        _draw_crosshair(d, rx, ry, (220, 38, 38))
+
+        # Status readout bar
+        d.rectangle([20, 396, w - 20, 426], fill=(248, 250, 252), outline=(226, 232, 240), width=1)
+        readout = (
+            f"Region #{reg.id} [{reg.kind_hint}]   |   "
+            f"Atlas ({int(c1x)}, {int(c1y)}) -> Original Screen ({o1x}, {o1y})   |   "
+            f"Claude Tokens: {atlas_res.token_savings['claude']['original_tokens']} -> {atlas_res.token_savings['claude']['compressed_tokens']} (-{atlas_res.token_savings['claude']['reduction_pct']}%)"
+        )
+        d.text((32, 404), readout, fill=(15, 23, 42), font=f_m)
+        frames.append(fr)
+        durations.append(950)
+
+        # 3 smooth transition frames gliding toward next waypoint
+        for step in (0.28, 0.56, 0.82):
+            mx = c1x + (c2x - c1x) * step
+            my = c1y + (c2y - c1y) * step
+            m_orig = atlas_res.map_to_original(mx, my)
+            tf = base.copy()
+            td = ImageDraw.Draw(tf)
+            tlx = left_rect[0] + int((mx / atlas_res.compressed_size[0]) * l_w)
+            tly = left_rect[1] + int((my / atlas_res.compressed_size[1]) * l_h)
+            _draw_crosshair(td, tlx, tly, (15, 118, 110))
+            td.rectangle([20, 396, w - 20, 426], fill=(248, 250, 252), outline=(226, 232, 240), width=1)
+            if m_orig is not None:
+                trx = right_rect[0] + int((m_orig[0] / orig.size[0]) * r_w)
+                try_ = right_rect[1] + int((m_orig[1] / orig.size[1]) * r_h)
+                _draw_crosshair(td, trx, try_, (220, 38, 38))
+                td.text(
+                    (32, 404),
+                    f"Tracking live cursor...   Atlas ({int(mx)}, {int(my)}) -> Original Screen ({m_orig[0]}, {m_orig[1]})",
+                    fill=(71, 85, 105),
+                    font=f_m,
+                )
+            else:
+                td.text(
+                    (32, 404),
+                    f"Tracking live cursor...   Atlas ({int(mx)}, {int(my)}) -> Atlas padding",
+                    fill=(100, 116, 139),
+                    font=f_m,
+                )
+            frames.append(tf)
+            durations.append(110)
+
+    # Quantize with one shared global palette so GIF inter-frame delta compression works cleanly
+    master = frames[0].quantize(colors=128, dither=Image.Dither.NONE)
+    p_frames = [master] + [f.quantize(palette=master, dither=Image.Dither.NONE) for f in frames[1:]]
+    p_frames[0].save(
+        out_path,
+        save_all=True,
+        append_images=p_frames[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+    )
+
+
 def _make_sparse_doc_page() -> Image.Image:
     img = Image.new("RGB", (1920, 1080), (255, 255, 255))
     d = ImageDraw.Draw(img)
@@ -514,6 +650,8 @@ def run() -> None:
 
     fig3 = _make_figure3_diff(wiki, wiki_step2, diff_res, ms_diff)
     fig3.save(ASSETS_DIR / "demo_diff_trace.png", format="PNG", optimize=True)
+
+    _make_interactive_coord_gif(wiki, wiki_q, ASSETS_DIR / "demo_interactive.gif")
 
     (ASSETS_DIR / "benchmark_chart.svg").write_text(_make_benchmark_svg(rows), encoding="utf-8")
     (ROOT / "benchmarks" / "results.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")

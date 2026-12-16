@@ -17,6 +17,7 @@ from vispack.pipeline import (
     compress_pdf,
     compress_recording,
     compress_sequence,
+    compress_video,
     inspect_region_crop,
     load_image,
 )
@@ -204,8 +205,18 @@ def _cmd_sequence(args: argparse.Namespace) -> int:
 
 def _cmd_recording(args: argparse.Namespace) -> int:
     src = Path(args.input)
-    if src.suffix.lower() == ".pdf":
+    suffix = src.suffix.lower()
+    if suffix == ".pdf":
         seq = compress_pdf(src, provider=args.provider, dpi=args.dpi, max_pages=args.max_frames, mode=args.mode)
+    elif suffix in (".mp4", ".mov", ".mkv", ".avi", ".webm"):
+        seq = compress_video(
+            src,
+            provider=args.provider,
+            max_frames=args.max_frames,
+            sample_fps=args.fps,
+            dedup_hamming=args.dedup_hamming,
+            mode=args.mode,
+        )
     else:
         seq = compress_recording(
             src,
@@ -408,14 +419,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_seq.add_argument("--json", action="store_true", help="Emit JSON summary")
     p_seq.set_defaults(func=_cmd_sequence)
 
-    # recording / pdf
-    p_rec = sub.add_parser("recording", help="Compress an animated GIF/WebP screen recording or PDF document")
-    p_rec.add_argument("input", help="Path to .gif, .webp, or .pdf file")
+    # recording / pdf / video
+    p_rec = sub.add_parser("recording", help="Compress an animated GIF/WebP, MP4/MOV video, or PDF document")
+    p_rec.add_argument("input", help="Path to .gif, .webp, .mp4, .mov, or .pdf file")
     p_rec.add_argument("-o", "--output-dir", default="vispack_recording_out", help="Output directory")
     p_rec.add_argument("--mode", choices=["auto", "trim", "atlas", "som", "adaptive"], default="auto")
     p_rec.add_argument("--provider", choices=["claude", "openai", "gemini", "qwen"], default="claude")
     p_rec.add_argument("--max-frames", type=int, default=60, help="Max frames/pages to extract")
     p_rec.add_argument("--stride", type=int, default=1, help="Frame sampling stride for GIF/WebP")
+    p_rec.add_argument("--fps", type=float, default=1.0, help="Sampling FPS for MP4/MOV video files")
     p_rec.add_argument("--dpi", type=int, default=150, help="Render DPI for PDF input")
     p_rec.add_argument("--dedup-hamming", type=int, default=3, help="dHash Hamming dedup threshold")
     p_rec.add_argument("--json", action="store_true", help="Emit JSON summary")

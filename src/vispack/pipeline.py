@@ -18,6 +18,7 @@ from vispack.cv_engine import (
     detect_ui_regions,
     dhash,
     ensure_rgb,
+    fuse_external_regions,
     gradient_energy,
     hamming_distance,
     pack_regions_atlas,
@@ -26,7 +27,13 @@ from vispack.cv_engine import (
     to_gray_array,
     trim_and_collapse_whitespace,
 )
-from vispack.media import OutputFormat, encode_image_bytes, extract_animation_frames, extract_pdf_pages
+from vispack.media import (
+    OutputFormat,
+    encode_image_bytes,
+    extract_animation_frames,
+    extract_pdf_pages,
+    extract_video_frames,
+)
 from vispack.ocr_bridge import OCRCallback, OptionalOCRBridge, format_compact_layout
 from vispack.quality import QualityReport, evaluate_visual_quality
 from vispack.report import render_html_report
@@ -151,6 +158,8 @@ def compress_image(
     granularity: GranularityMode = "coarse",
     salience_scaling: bool = False,
     query: Optional[str] = None,
+    external_regions: Optional[Sequence[Any]] = None,
+    fuse_with_cv: bool = True,
     tile_align: bool = False,
     compute_quality: bool = True,
     compute_bytes: bool = False,
@@ -180,12 +189,30 @@ def compress_image(
     detect_granularity: GranularityMode = (
         "coarse" if mode == "atlas" else granularity
     )
-    regions = detect_ui_regions(
-        orig_img,
-        max_regions=max_regions,
-        granularity=detect_granularity,
-        _precomputed=precomp,
-    )
+    if external_regions is not None:
+        cv_fallback = (
+            detect_ui_regions(
+                orig_img,
+                max_regions=max_regions,
+                granularity=detect_granularity,
+                _precomputed=precomp,
+            )
+            if fuse_with_cv
+            else None
+        )
+        regions = fuse_external_regions(
+            orig_img,
+            external_regions,
+            cv_regions=cv_fallback,
+            max_regions=max_regions,
+        )
+    else:
+        regions = detect_ui_regions(
+            orig_img,
+            max_regions=max_regions,
+            granularity=detect_granularity,
+            _precomputed=precomp,
+        )
 
     ocr_bridge = OptionalOCRBridge(custom_ocr=custom_ocr) if (enable_ocr or custom_ocr) else None
     if ocr_bridge is not None:
@@ -533,6 +560,25 @@ def compress_pdf(
         provider=provider,
         dedup_hamming=1,
         use_diff=False,
+        mode=mode,
+    )
+
+
+def compress_video(
+    source: Union[str, Path],
+    provider: ProviderName = "claude",
+    max_frames: int = 60,
+    sample_fps: float = 1.0,
+    dedup_hamming: int = 3,
+    mode: CompressionMode = "auto",
+) -> SequenceResult:
+    """Sample, deduplicate, and delta-compress an .mp4/.mov/.mkv screen recording."""
+    frames = extract_video_frames(source, max_frames=max_frames, sample_fps=sample_fps)
+    return compress_sequence(
+        frames,
+        provider=provider,
+        dedup_hamming=dedup_hamming,
+        use_diff=True,
         mode=mode,
     )
 

@@ -14,7 +14,7 @@
 
 [![CI](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml/badge.svg)](https://github.com/Xiayuxuann/vispack/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.4.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
+[![Version](https://img.shields.io/badge/version-0.5.0-0f766e.svg)](https://github.com/Xiayuxuann/vispack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-1.x%20%26%202.x-6366f1.svg)](https://modelcontextprotocol.io/)
 
@@ -55,9 +55,16 @@
   <img src="docs/assets/demo_diff_trace.png" alt="多步浏览器视觉差分展示" width="100%" />
 </p>
 
+### 4. 实时坐标映射动图演示（Interactive GIF）
+在 2D 紧凑拼包图集上的任意点击或悬停坐标，都会零漂移映射回原始网页精确像素——下方实景动图展示光标在 Wikipedia 压缩图集与原网页之间的实时同步定位（**-49.0% Token**）：
+
+<p align="center">
+  <img src="docs/assets/demo_interactive.gif" alt="vispack 实时交互坐标映射动图" width="96%" />
+</p>
+
 ---
 
-## 压缩模式与功能速查（`v0.4.0`）
+## 压缩模式与功能速查（`v0.5.0`）
 
 | 模式 / 命令 | 适用场景 | 核心机制 |
 | :--- | :--- | :--- |
@@ -67,8 +74,9 @@
 | `som` | GUI 点击与视觉定位 | 绘制彩色分类编号标签（`#1..#N`），支持 `coarse`（卡片）与 `fine`（按钮/输入框）双粒度。 |
 | `--query "..."` | NLP+CV 任务意图引导压缩 | 按中英文意图、OCR 文本匹配与方位词打分：相关区块保 1.0× 锐度，无关大面板自动降采样。 |
 | `--tile-align` | OpenAI / Gemini 瓦片省钱 | 当尺寸仅超出 512px（OpenAI）或 768px/384px（Gemini）瓦片边界 ≤14% 时自动对齐砍瓦片。 |
-| `diff` / `sequence` / `recording` | 多步 Agent、GIF 录屏、PDF | dHash 帧去重 + 像素级差分提取（过滤光标闪烁抖动）。 |
-| `--html report.html` | 调试与可视化验收 | 生成单文件白底交互式 HTML 坐标检查器（鼠标悬停压缩图实时在原图标出映射十字坐标）。 |
+| `diff` / `sequence` / `recording` | 多步 Agent、GIF/MP4 录屏、PDF | dHash 帧去重 + 像素级差分提取（支持可选 `.mp4`/`.mov` 视频流，过滤光标闪烁抖动）。 |
+| `external_regions` | Playwright DOM / YOLO / OmniParser 混合融合 | 将外部检测框与 CV 区块自动去重融合，一键接入 2D 图集装箱与坐标映射。 |
+| `--html` / `gradio_app.py` | 可视化验收 & 在线体验页 | 单文件交互式 HTML 坐标检查器 + 开箱即用 Gradio 演示页（可直接部署 HuggingFace Spaces）。 |
 
 ---
 
